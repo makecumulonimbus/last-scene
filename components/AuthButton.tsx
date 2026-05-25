@@ -1,17 +1,26 @@
-'use client';
+"use client";
 
-import { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
-import { User, LogIn, LogOut, Key, Mail, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect } from "react";
+import { supabase } from "@/utils/supabase/client";
+import {
+  User,
+  LogIn,
+  LogOut,
+  Key,
+  Mail,
+  ShieldAlert,
+  CheckCircle2,
+  ChevronDown,
+} from "lucide-react";
 
 export default function AuthButton() {
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isOpen, setIsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -19,14 +28,18 @@ export default function AuthButton() {
   // Monitor auth state changes
   useEffect(() => {
     const getSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       setUser(session?.user ?? null);
       setLoading(false);
     };
-    
+
     getSession();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
       setLoading(false);
     });
@@ -40,8 +53,8 @@ export default function AuthButton() {
     setIsOpen(true);
     setAuthError(null);
     setAuthSuccess(null);
-    setEmail('');
-    setPassword('');
+    setEmail("");
+    setPassword("");
   };
 
   const handleClose = () => {
@@ -60,11 +73,11 @@ export default function AuthButton() {
         password,
       });
       if (error) throw error;
-      
-      setAuthSuccess('Logged in successfully!');
+
+      setAuthSuccess("Logged in successfully!");
       setTimeout(() => handleClose(), 1000);
     } catch (err: any) {
-      setAuthError(err.message || 'An error occurred during authentication.');
+      setAuthError(err.message || "An error occurred during authentication.");
     } finally {
       setActionLoading(false);
     }
@@ -91,23 +104,31 @@ export default function AuthButton() {
             className="flex items-center gap-2 bg-[#0e0e10]/80 hover:bg-[#141417] border border-white/5 hover:border-white/10 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-300 transition-all duration-200 active:scale-95 cursor-pointer select-none"
           >
             <div className="w-5 h-5 bg-amber-500/10 border border-amber-500/30 text-amber-500 rounded-full flex items-center justify-center text-[10px] font-extrabold uppercase shrink-0">
-              {user.email?.substring(0, 2) || 'U'}
+              {user.email?.substring(0, 2) || "U"}
             </div>
-            <span className="max-w-[70px] sm:max-w-[120px] truncate">{user.email?.split('@')[0]}</span>
+            <span className="max-w-[70px] sm:max-w-[120px] truncate">
+              {user.email?.split("@")[0]}
+            </span>
+            <ChevronDown size={14} className="text-zinc-400" />
           </button>
 
           {menuOpen && (
             <>
               {/* Click outside backdrop */}
-              <div 
-                className="fixed inset-0 z-40 cursor-default" 
+              <div
+                className="fixed inset-0 z-40 cursor-default"
                 onClick={() => setMenuOpen(false)}
               />
               {/* Popover Dropdown Card */}
               <div className="absolute right-0 mt-2 w-48 bg-[#0e0e10]/95 border border-white/10 rounded-xl p-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.8)] z-50 origin-top-right animate-scale-up-top-right">
                 <div className="px-2 py-1.5 border-b border-white/5 mb-1.5">
-                  <span className="block text-[9px] font-extrabold text-zinc-500 uppercase tracking-wider">Logged in as</span>
-                  <span className="block text-xs font-medium text-white truncate mt-0.5" title={user.email}>
+                  <span className="block text-[9px] font-extrabold text-zinc-500 uppercase tracking-wider">
+                    Logged in as
+                  </span>
+                  <span
+                    className="block text-xs font-medium text-white truncate mt-0.5"
+                    title={user.email}
+                  >
                     {user.email}
                   </span>
                 </div>
@@ -139,11 +160,11 @@ export default function AuthButton() {
       {isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           {/* Backdrop */}
-          <div 
+          <div
             className="absolute inset-0 bg-black/80 backdrop-blur-md animate-fade-in"
             onClick={handleClose}
           />
-          
+
           {/* Modal Card */}
           <div className="relative bg-[#0e0e10]/90 border border-white/10 rounded-2xl w-full max-w-md p-6 sm:p-8 overflow-hidden shadow-2xl animate-scale-up">
             {/* Spotlight projector glow in modal */}
@@ -210,7 +231,7 @@ export default function AuthButton() {
                 disabled={actionLoading}
                 className="w-full py-3 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black font-extrabold text-sm rounded-xl transition-all disabled:opacity-50 cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.2)] hover:shadow-[0_0_25px_rgba(245,158,11,0.4)] mt-6"
               >
-                {actionLoading ? 'Connecting...' : 'Authenticate'}
+                {actionLoading ? "Connecting..." : "Authenticate"}
               </button>
             </form>
           </div>

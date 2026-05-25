@@ -1,11 +1,11 @@
-import MovieList from "@/components/MovieList";
+import MovieList from "@/components/MediaList";
 import AddMovieButton from "@/components/AddMovieButton";
 import AuthButton from "@/components/AuthButton";
 import FiltersForm from "@/components/FiltersForm";
 import {
   getFilteredCollection,
   getUniqueGenres,
-} from "@/app/actions/movieActions";
+} from "@/app/actions/mediaActions";
 import { MediaType } from "@/types";
 import {
   ChevronLeft,
@@ -134,23 +134,25 @@ export default async function CollectionPage({
 
           <div className="flex items-center gap-3">
             <AuthButton />
-            <AddMovieButton defaultType={mediaType} />
           </div>
         </header>
 
         {/* Hero Section */}
-        <div className="mb-8">
-          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight uppercase">
-            {categoryMeta.title}
-          </h1>
-          <p className="text-zinc-400 text-sm mt-2">
-            {categoryMeta.desc} Total archived:{" "}
-            <span className="text-amber-500 font-bold">{count}</span> items.
-          </p>
+        <div className="mb-8 flex justify-between">
+          <div>
+            <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight uppercase">
+              {categoryMeta.title}
+            </h1>
+            <p className="text-zinc-400 text-sm mt-2">
+              {categoryMeta.desc} Total archived:{" "}
+              <span className="text-amber-500 font-bold">{count}</span> items.
+            </p>
+          </div>
+          <AddMovieButton defaultType={mediaType} />
         </div>
 
         {/* Filters Form */}
-        <FiltersForm q={q} genre={genre} genres={genres} />
+        {/* <FiltersForm q={q} genre={genre} genres={genres} /> */}
 
         {/* Movie Grid */}
         <main>
@@ -177,10 +179,11 @@ export default async function CollectionPage({
               <div className="flex gap-2">
                 <Link
                   href={page > 1 ? getPageUrl(page - 1) : "#"}
-                  className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${page > 1
-                    ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
-                    : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
-                    }`}
+                  className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
+                    page > 1
+                      ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
+                      : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
+                  }`}
                   aria-disabled={page <= 1}
                 >
                   <ChevronLeft size={16} />
@@ -189,10 +192,11 @@ export default async function CollectionPage({
 
                 <Link
                   href={page < totalPages ? getPageUrl(page + 1) : "#"}
-                  className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${page < totalPages
-                    ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
-                    : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
-                    }`}
+                  className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
+                    page < totalPages
+                      ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
+                      : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
+                  }`}
                   aria-disabled={page >= totalPages}
                 >
                   <span>Next</span>
