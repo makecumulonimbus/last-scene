@@ -10,6 +10,7 @@ import {
   Swords,
   BookOpen,
   X,
+  Heart,
 } from "lucide-react";
 import { Movie } from "@/types";
 import { deleteMovie } from "@/app/actions/mediaActions";
@@ -23,9 +24,16 @@ const iconMap = {
   manga: BookOpen,
 };
 
-export default function MovieCard({ movie }: { movie: Movie }) {
+export default function MovieCard({
+  movie,
+  showTypeBadge = false,
+}: {
+  movie: Movie;
+  showTypeBadge?: boolean;
+}) {
   const [isEditing, setIsEditing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showDetail, setShowDetail] = useState(false);
   const [user, setUser] = useState<any>(null);
 
   useEffect(() => {
@@ -51,42 +59,85 @@ export default function MovieCard({ movie }: { movie: Movie }) {
   }, []);
 
   const [showConfirm, setShowConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isEditing && !showDetail && !showConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isEditing) setIsEditing(false);
+        else if (showConfirm) setShowConfirm(false);
+        else if (showDetail) setShowDetail(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isEditing, showDetail, showConfirm]);
 
   const handleDelete = async () => {
-    // Show confirmation modal instead of native confirm
+    setDeleteError(null);
     setShowConfirm(true);
   };
 
   const confirmDelete = async () => {
     setIsDeleting(true);
-    await deleteMovie(movie.id);
+    setDeleteError(null);
+    const result = await deleteMovie(movie.id);
     setIsDeleting(false);
+    if (result?.error) {
+      setDeleteError(result.error);
+      return;
+    }
     setShowConfirm(false);
   };
 
   // Determine progress label based on media type
   let progressLabel = "";
-  if (movie.type === "series" || movie.type === "anime") {
+  if (movie.media_type === "series" || movie.media_type === "anime") {
     const s = movie.last_watched_season;
     const ep = movie.last_watched_episode;
-    if (s && ep) {
+    const total = movie.total_episodes;
+    if (s && ep && total) {
+      progressLabel = `S${s} • ${ep}/${total}`;
+    } else if (ep && total) {
+      progressLabel = `Ep. ${ep}/${total}`;
+    } else if (s && ep) {
       progressLabel = `S${s} E${ep}`;
+    } else if (s && total) {
+      progressLabel = `S${s} (${total} eps)`;
     } else if (s) {
       progressLabel = `Season ${s}`;
     } else if (ep) {
       progressLabel = `Ep. ${ep}`;
+    } else if (total) {
+      progressLabel = `${total} eps`;
     }
-  } else if (movie.type === "manga" && movie.last_read_chapter) {
+  } else if (movie.media_type === "manga" && movie.last_read_chapter) {
     progressLabel = `Ch. ${movie.last_read_chapter}`;
   }
 
+  const episodePercent =
+    (movie.media_type === "series" || movie.media_type === "anime") &&
+    movie.last_watched_episode &&
+    movie.total_episodes &&
+    movie.total_episodes > 0
+      ? Math.min(
+          100,
+          Math.round((movie.last_watched_episode / movie.total_episodes) * 100),
+        )
+      : null;
+
   const statusConfig: Record<string, { label: string; className: string }> = {
     watching: {
-      label: "Watching",
+      label: movie.media_type === "manga" ? "Reading" : "Watching",
       className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
     },
     completed: {
-      label: "Completed",
+      label: movie.media_type === "movie" ? "Watched" : "Completed",
+      className: "bg-sky-500/10 text-sky-400 border-sky-500/20",
+    },
+    complete: {
+      label: movie.media_type === "movie" ? "Watched" : "Completed",
       className: "bg-sky-500/10 text-sky-400 border-sky-500/20",
     },
     on_hold: {
@@ -97,8 +148,12 @@ export default function MovieCard({ movie }: { movie: Movie }) {
       label: "Dropped",
       className: "bg-rose-500/10 text-rose-400 border-rose-500/20",
     },
+    unwatched: {
+      label: movie.media_type === "manga" ? "Unread" : "Unwatched",
+      className: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20",
+    },
     plan_to_watch: {
-      label: "Plan to Watch",
+      label: movie.media_type === "manga" ? "Unread" : "Unwatched",
       className: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20",
     },
   };
@@ -110,17 +165,180 @@ export default function MovieCard({ movie }: { movie: Movie }) {
       }
     : null;
 
+  const genreList = movie.genres
+    ? movie.genres
+        .split(",")
+        .map((g) => g.trim())
+        .filter(Boolean)
+    : [];
+  const visibleGenres =
+    genreList.length > 3 ? genreList.slice(0, 2) : genreList;
+  const extraGenresCount = genreList.length > 3 ? genreList.length - 2 : 0;
+
   return (
     <>
-      {/* Edit Modal */}
-      {isEditing && (
+      {/* Detail Modal */}
+      {showDetail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
           <div
             className="fixed inset-0"
-            onClick={() => setIsEditing(false)}
+            onClick={() => setShowDetail(false)}
             aria-hidden="true"
           />
-          <div className="relative glass-modal max-w-2xl w-full p-6 sm:p-8 rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.8)] border border-white/10 z-10 animate-slide-up">
+          <div className="relative glass-modal max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.8)] border border-white/10 z-10 animate-slide-up">
+            <button
+              onClick={() => setShowDetail(false)}
+              className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-all cursor-pointer"
+              aria-label="Close detail modal"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="flex flex-col sm:flex-row gap-6">
+              {/* Poster */}
+              <div className="w-40 sm:w-48 aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-950 border border-white/10 shrink-0 mx-auto sm:mx-0">
+                {movie.poster_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={movie.poster_url}
+                    alt={`${movie.title} poster`}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-tr from-zinc-950 via-zinc-900 to-zinc-800">
+                    {(() => {
+                      const IconComponent = iconMap[movie.media_type] || Film;
+                      return (
+                        <IconComponent
+                          size={40}
+                          className="text-amber-500/40 mb-3"
+                        />
+                      );
+                    })()}
+                    <span className="text-xs uppercase tracking-widest text-zinc-500 font-semibold">
+                      No Poster
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Info */}
+              <div className="flex-1 min-w-0 flex flex-col">
+                <div className="flex flex-wrap items-center gap-2 mb-2 pr-8">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                    {movie.media_type}
+                  </span>
+                  {movie.release_year && (
+                    <span className="text-xs font-semibold text-zinc-300 bg-white/5 px-2 py-0.5 rounded border border-white/10">
+                      {movie.release_year}
+                    </span>
+                  )}
+                  {movie.is_favorite && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                      <Heart size={10} className="fill-rose-500 text-rose-500" />
+                      Favorite
+                    </span>
+                  )}
+                </div>
+
+                <h2 className="text-2xl font-black text-white tracking-tight leading-snug">
+                  {movie.title}
+                </h2>
+
+                {movie.genres && (
+                  <p className="text-xs text-zinc-400 mt-2">{movie.genres}</p>
+                )}
+
+                {(movie.user_rating || statusInfo || progressLabel) && (
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {movie.user_rating && (
+                      <span className="flex items-center gap-1 text-xs font-extrabold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20">
+                        ★ {movie.user_rating} / 10
+                      </span>
+                    )}
+                    {statusInfo && (
+                      <span
+                        className={`text-xs font-extrabold px-2.5 py-1 rounded-lg border uppercase tracking-wider ${statusInfo.className}`}
+                      >
+                        {statusInfo.label}
+                      </span>
+                    )}
+                    {progressLabel && (
+                      <span className="text-xs font-extrabold text-zinc-200 bg-white/5 px-2.5 py-1 rounded-lg border border-white/10 uppercase tracking-wider">
+                        {progressLabel}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {episodePercent !== null && (
+                  <div className="mt-4">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5">
+                      <span>Episode Progress</span>
+                      <span className="font-bold text-amber-400">
+                        {movie.last_watched_episode} / {movie.total_episodes} (
+                        {episodePercent}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-500 rounded-full transition-all"
+                        style={{ width: `${episodePercent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-5 pt-4 border-t border-white/10 flex-1">
+                  <h4 className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-500 mb-2">
+                    Synopsis
+                  </h4>
+                  {movie.summary ? (
+                    <p className="text-sm text-zinc-300 leading-relaxed whitespace-pre-line">
+                      {movie.summary}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-zinc-500 italic">
+                      No synopsis available for this title.
+                    </p>
+                  )}
+                </div>
+
+                {user && (
+                  <div className="mt-6 pt-4 border-t border-white/5 flex justify-end gap-2">
+                    <button
+                      onClick={() => {
+                        setShowDetail(false);
+                        setIsEditing(true);
+                      }}
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 hover:text-amber-400 text-xs font-semibold border border-white/10 transition-all cursor-pointer"
+                    >
+                      <Pencil size={14} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setShowDetail(false);
+                        handleDelete();
+                      }}
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold border border-red-500/20 transition-all cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Modal */}
+      {isEditing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+          <div className="fixed inset-0" aria-hidden="true" />
+          <div className="relative glass-modal max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.8)] border border-white/10 z-10 animate-slide-up">
             <button
               onClick={() => setIsEditing(false)}
               className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-all"
@@ -130,10 +348,10 @@ export default function MovieCard({ movie }: { movie: Movie }) {
             </button>
             <div className="mb-6">
               <h2 className="text-2xl font-extrabold text-amber-500 tracking-wider uppercase">
-                Edit {movie.type}
+                Edit {movie.media_type}
               </h2>
               <p className="text-zinc-400 text-sm mt-1">
-                Update the details for this {movie.type} in LastScene.
+                Update the details for this {movie.media_type} in LastScene.
               </p>
             </div>
             <MovieForm
@@ -160,6 +378,11 @@ export default function MovieCard({ movie }: { movie: Movie }) {
               Are you sure you want to delete "{movie.title}"? This action
               cannot be undone.
             </p>
+            {deleteError && (
+              <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-xl text-xs font-medium mb-4">
+                {deleteError}
+              </div>
+            )}
             <div className="flex justify-end gap-3">
               <button
                 onClick={() => setShowConfirm(false)}
@@ -179,9 +402,25 @@ export default function MovieCard({ movie }: { movie: Movie }) {
         </div>
       )}
 
-      <div className="group relative flex flex-col h-full rounded-2xl overflow-hidden border border-white/5 bg-[#0e0e10]/80 gold-glow-hover transition-all duration-300">
+      <div
+        onClick={() => setShowDetail(true)}
+        className="group relative flex flex-col h-full rounded-2xl overflow-hidden border border-white/5 bg-[#0e0e10]/80 gold-glow-hover transition-all duration-300 cursor-pointer"
+      >
         {/* Poster Area */}
         <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-950">
+          {movie.is_favorite && (
+            <div
+              className="absolute top-3 left-3 z-20 flex items-center justify-center w-8 h-8 rounded-xl bg-black/70 backdrop-blur-md border border-rose-500/40 shadow-[0_4px_14px_rgba(244,63,94,0.3)]"
+              title="Favorite"
+            >
+              <Heart size={14} className="fill-rose-500 text-rose-500" />
+            </div>
+          )}
+          {showTypeBadge && (
+            <span className="absolute top-3 right-3 z-20 px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase tracking-widest bg-black/75 backdrop-blur-md text-amber-400 border border-amber-500/30 group-hover:opacity-0 transition-opacity duration-200">
+              {movie.media_type}
+            </span>
+          )}
           {movie.poster_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -195,7 +434,7 @@ export default function MovieCard({ movie }: { movie: Movie }) {
           ) : (
             <div className="absolute inset-0 bg-gradient-to-tr from-zinc-950 via-zinc-900 to-zinc-800 flex flex-col items-center justify-center p-4 text-center">
               {(() => {
-                const IconComponent = iconMap[movie.type] || Film;
+                const IconComponent = iconMap[movie.media_type] || Film;
                 return (
                   <IconComponent size={40} className="text-amber-500/40 mb-3" />
                 );
@@ -212,14 +451,20 @@ export default function MovieCard({ movie }: { movie: Movie }) {
             {user && (
               <div className="flex justify-end gap-2 self-end">
                 <button
-                  onClick={() => setIsEditing(true)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsEditing(true);
+                  }}
                   className="p-2.5 text-white/80 bg-zinc-900/90 hover:text-amber-400 hover:bg-zinc-800 rounded-xl backdrop-blur-md shadow-lg border border-white/5 transition-all active:scale-95"
                   aria-label="Edit Movie"
                 >
                   <Pencil size={16} />
                 </button>
                 <button
-                  onClick={handleDelete}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDelete();
+                  }}
                   disabled={isDeleting}
                   className="p-2.5 text-white/80 bg-zinc-900/90 hover:text-red-500 hover:bg-zinc-800 rounded-xl backdrop-blur-md shadow-lg border border-white/5 transition-all active:scale-95 disabled:opacity-50"
                   aria-label="Delete Movie"
@@ -230,10 +475,10 @@ export default function MovieCard({ movie }: { movie: Movie }) {
             )}
 
             {/* Optional: Genre overlaid at bottom on hover */}
-            {movie.genre && (
+            {movie.genres && (
               <div className="self-start">
                 <span className="text-[10px] uppercase font-bold tracking-widest bg-amber-500 text-black px-2.5 py-1 rounded-md shadow-lg">
-                  {movie.genre.split(",")[0]}
+                  {movie.genres.split(",")[0]}
                 </span>
               </div>
             )}
@@ -249,23 +494,32 @@ export default function MovieCard({ movie }: { movie: Movie }) {
             {movie.title}
           </h3>
 
-          {(movie.release_year || movie.genre) && (
+          {(movie.release_year || visibleGenres.length > 0) && (
             <p className="text-xs text-zinc-400 mt-1.5 line-clamp-1">
               {movie.release_year && (
                 <span className="font-semibold text-zinc-300 bg-white/5 px-1.5 py-0.5 rounded border border-white/5">
                   {movie.release_year}
                 </span>
               )}
-              {movie.release_year && movie.genre && (
+              {movie.release_year && visibleGenres.length > 0 && (
                 <span className="mx-2 text-zinc-600">•</span>
               )}
-              {movie.genre && <span>{movie.genre}</span>}
+              {visibleGenres.length > 0 && (
+                <span>
+                  {visibleGenres.join(", ")}
+                  {extraGenresCount > 0 && (
+                    <span className="ml-1 text-[10px] font-semibold text-amber-400/80">
+                      +{extraGenresCount}
+                    </span>
+                  )}
+                </span>
+              )}
             </p>
           )}
 
           {/* Watchlist & Progress Section */}
           {(movie.user_rating || statusInfo || progressLabel) && (
-            <div className="mt-3 pt-3 border-t border-white/5 flex flex-wrap items-center gap-1.5">
+            <div className="mt-auto pt-3 border-t border-white/5 flex flex-wrap items-center gap-1.5">
               {movie.user_rating && (
                 <span className="flex items-center gap-0.5 text-[10px] font-extrabold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
                   ★ {movie.user_rating}

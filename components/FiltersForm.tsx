@@ -1,18 +1,63 @@
 "use client";
 
 import { useState } from "react";
-import { SlidersHorizontal, Filter } from "lucide-react";
+import {
+  SlidersHorizontal,
+  Filter,
+  Eye,
+  Search,
+  Heart,
+} from "lucide-react";
 import SearchInput from "./SearchInput";
+import YearPicker from "./YearPicker";
+import { FIXED_GENRES } from "@/utils/genres";
+import type { MediaType } from "@/types";
 
 interface FiltersFormProps {
   q: string;
   genre: string;
+  status: string;
+  year: string;
+  favorite: string;
   genres: string[];
+  years: number[];
+  mediaType: MediaType;
 }
 
-export default function FiltersForm({ q, genre, genres }: FiltersFormProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const activeFiltersCount = genre ? 1 : 0;
+export default function FiltersForm({
+  q,
+  genre,
+  status,
+  year,
+  favorite,
+  mediaType,
+}: FiltersFormProps) {
+  const isFav = favorite === "true";
+  const [selectedYear, setSelectedYear] = useState(year);
+  const [favoriteOnly, setFavoriteOnly] = useState(isFav);
+  const [isOpen, setIsOpen] = useState(
+    Boolean(genre || status || year || isFav),
+  );
+  const activeFiltersCount =
+    (genre ? 1 : 0) + (status ? 1 : 0) + (year ? 1 : 0) + (isFav ? 1 : 0);
+
+  const statusOptions =
+    mediaType === "movie"
+      ? [
+          { value: "unwatched", label: "Unwatched" },
+          { value: "completed", label: "Watched" },
+        ]
+      : mediaType === "manga"
+        ? [
+            { value: "unwatched", label: "Unread" },
+            { value: "watching", label: "Reading" },
+            { value: "completed", label: "Completed" },
+          ]
+        : [
+            { value: "unwatched", label: "Unwatched" },
+            { value: "watching", label: "Watching" },
+            { value: "completed", label: "Completed" },
+          ];
 
   return (
     <form
@@ -20,19 +65,36 @@ export default function FiltersForm({ q, genre, genres }: FiltersFormProps) {
       action=""
       className="bg-[#0e0e10]/60 p-4 rounded-2xl border border-white/5 mb-8 transition-all duration-300"
     >
+      {/* Keep active filter values when panel is collapsed so Enter in search preserves them */}
+      {!isOpen && genre && <input type="hidden" name="genre" value={genre} />}
+      {!isOpen && status && (
+        <input type="hidden" name="status" value={status} />
+      )}
+      {!isOpen && year && <input type="hidden" name="year" value={year} />}
+      {!isOpen && isFav && <input type="hidden" name="favorite" value="true" />}
+
       {/* Top Main Bar */}
-      <div className="flex gap-3 items-center">
+      <div className="flex gap-2.5 sm:gap-3 items-center">
         <div className="flex-1">
           <SearchInput defaultValue={q} />
         </div>
 
         <button
+          type="submit"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs sm:text-sm font-bold transition-all active:scale-95 cursor-pointer shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.2)]"
+        >
+          <Search size={15} strokeWidth={2.5} />
+          <span className="hidden sm:inline">Search</span>
+        </button>
+
+        <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className={`flex items-center gap-2 px-4 py-2.5 sm:px-5 rounded-xl border text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer select-none active:scale-95 ${isOpen || activeFiltersCount > 0
-            ? "bg-amber-500/10 border-amber-500/30 text-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.05)]"
-            : "bg-white/5 border-white/10 text-zinc-300 hover:border-white/20 hover:bg-white/10"
-            }`}
+          className={`flex items-center gap-2 px-4 py-2.5 sm:px-5 rounded-xl border text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer select-none active:scale-95 shrink-0 ${
+            isOpen || activeFiltersCount > 0
+              ? "bg-amber-500/10 border-amber-500/30 text-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.05)]"
+              : "bg-white/5 border-white/10 text-zinc-300 hover:border-white/20 hover:bg-white/10"
+          }`}
         >
           <SlidersHorizontal size={15} />
           <span>Filters</span>
@@ -46,7 +108,7 @@ export default function FiltersForm({ q, genre, genres }: FiltersFormProps) {
 
       {/* Expandable Filters Panel */}
       {isOpen && (
-        <div className="mt-4 pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-2 gap-4 animate-slide-down">
+        <div className="mt-4 pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-slide-down">
           {/* Genre Filter */}
           <div className="flex flex-col gap-1.5">
             <label className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest">
@@ -60,10 +122,10 @@ export default function FiltersForm({ q, genre, genres }: FiltersFormProps) {
               <select
                 name="genre"
                 defaultValue={genre}
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-white/10 bg-[#0e0e10] text-white text-xs focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-all outline-none appearance-none cursor-pointer"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/10 bg-[#0e0e10] text-white text-xs focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-all outline-none appearance-none cursor-pointer"
               >
                 <option value="">All Genres</option>
-                {genres.map((g) => (
+                {FIXED_GENRES.map((g) => (
                   <option key={g} value={g}>
                     {g}
                   </option>
@@ -72,13 +134,78 @@ export default function FiltersForm({ q, genre, genres }: FiltersFormProps) {
             </div>
           </div>
 
+          {/* Status Filter */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest">
+              Status
+            </label>
+            <div className="relative">
+              <Eye
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
+                size={14}
+              />
+              <select
+                name="status"
+                defaultValue={status}
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/10 bg-[#0e0e10] text-white text-xs focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-all outline-none appearance-none cursor-pointer"
+              >
+                <option value="">All Status</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Release Year Filter */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest">
+              Release Year
+            </label>
+            <YearPicker
+              id="filter_year"
+              name="year"
+              value={selectedYear}
+              onChange={setSelectedYear}
+              placeholder="All Years"
+              placement="bottom"
+              compact
+            />
+          </div>
+
+          {/* Favorite Filter */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest">
+              Favorite
+            </label>
+            {favoriteOnly && (
+              <input type="hidden" name="favorite" value="true" />
+            )}
+            <button
+              type="button"
+              onClick={() => setFavoriteOnly((prev) => !prev)}
+              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer active:scale-95 ${
+                favoriteOnly
+                  ? "bg-rose-500/15 border-rose-500/50 text-rose-300 shadow-[0_0_14px_rgba(244,63,94,0.18)]"
+                  : "bg-[#0e0e10] border-white/10 text-zinc-400 hover:border-white/20 hover:text-zinc-200"
+              }`}
+            >
+              <Heart
+                size={14}
+                className={favoriteOnly ? "fill-rose-500 text-rose-500" : ""}
+              />
+              <span>{favoriteOnly ? "Favorites Only" : "All Items"}</span>
+            </button>
+          </div>
+
           {/* Action Buttons inside Expanded Panel */}
-          <div className="flex items-end justify-end gap-3 sm:col-span-2 mt-2 pt-3 border-t border-white/5">
-            {activeFiltersCount > 0 && (
+          <div className="flex items-end justify-end gap-3 sm:col-span-2 lg:col-span-4 mt-2 pt-3 border-t border-white/5">
+            {(activeFiltersCount > 0 || favoriteOnly) && (
               <button
                 type="button"
                 onClick={() => {
-                  // Direct navigation back to clear filters, keeping search if exists
                   window.location.href =
                     window.location.pathname +
                     (q ? `?q=${encodeURIComponent(q)}` : "");

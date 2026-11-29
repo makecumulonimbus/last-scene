@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/utils/supabase/client";
 import {
   User,
@@ -13,7 +14,29 @@ import {
   ChevronDown,
 } from "lucide-react";
 
+const REMEMBER_ME_KEY = "lastscene_remember_me";
+const REMEMBERED_EMAIL_KEY = "lastscene_remembered_email";
+const SESSION_ACTIVE_KEY = "lastscene_session_active";
+
+function getFriendlyAuthError(message?: string): string {
+  const msg = (message || "").toLowerCase();
+  if (msg.includes("invalid login credentials")) {
+    return "Incorrect email or password. Please check and try again.";
+  }
+  if (msg.includes("email not confirmed")) {
+    return "Please verify your email address before signing in.";
+  }
+  if (msg.includes("too many requests") || msg.includes("rate limit")) {
+    return "Too many login attempts. Please wait a moment and try again.";
+  }
+  if (msg.includes("failed to fetch") || msg.includes("network")) {
+    return "Unable to connect to the server. Please check your internet connection.";
+  }
+  return message || "Unable to sign in. Please try again.";
+}
+
 export default function AuthButton() {
+  const router = useRouter();
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isOpen, setIsOpen] = useState(false);
@@ -21,13 +44,26 @@ export default function AuthButton() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
-  // Monitor auth state changes
+  // Monitor auth state changes and enforce "Remember me"
   useEffect(() => {
     const getSession = async () => {
+      const shouldRemember = localStorage.getItem(REMEMBER_ME_KEY);
+      const isSessionActive = sessionStorage.getItem(SESSION_ACTIVE_KEY);
+
+      if (shouldRemember === "false" && !isSessionActive) {
+        await supabase.auth.signOut();
+        localStorage.removeItem(REMEMBER_ME_KEY);
+        setUser(null);
+        setLoading(false);
+        router.refresh();
+        return;
+      }
+
       const {
         data: { session },
       } = await supabase.auth.getSession();
@@ -47,14 +83,17 @@ export default function AuthButton() {
     return () => {
       subscription.unsubscribe();
     };
-  }, []);
+  }, [router]);
 
   const handleOpen = () => {
+    const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY) || "";
+    const savedRemember = localStorage.getItem(REMEMBER_ME_KEY);
     setIsOpen(true);
     setAuthError(null);
     setAuthSuccess(null);
-    setEmail("");
+    setEmail(savedEmail);
     setPassword("");
+    setRememberMe(savedRemember !== "false");
   };
 
   const handleClose = () => {
@@ -74,16 +113,31 @@ export default function AuthButton() {
       });
       if (error) throw error;
 
+      if (rememberMe) {
+        localStorage.setItem(REMEMBER_ME_KEY, "true");
+        localStorage.setItem(REMEMBERED_EMAIL_KEY, email);
+        sessionStorage.removeItem(SESSION_ACTIVE_KEY);
+      } else {
+        localStorage.setItem(REMEMBER_ME_KEY, "false");
+        localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+        sessionStorage.setItem(SESSION_ACTIVE_KEY, "true");
+      }
+
       setAuthSuccess("Logged in successfully!");
+      router.refresh();
       setTimeout(() => handleClose(), 1000);
     } catch (err: any) {
-      setAuthError(err.message || "An error occurred during authentication.");
+      setAuthError(getFriendlyAuthError(err?.message));
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleSignOut = async () => {
+    sessionStorage.removeItem(SESSION_ACTIVE_KEY);
+    if (localStorage.getItem(REMEMBER_ME_KEY) === "false") {
+      localStorage.removeItem(REMEMBER_ME_KEY);
+    }
     await supabase.auth.signOut();
     window.location.reload(); // Refresh to clean any cached state
   };
@@ -225,6 +279,18 @@ export default function AuthButton() {
                   className="w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white text-sm placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none"
                 />
               </div>
+
+              <label className="flex items-center gap-2.5 cursor-pointer select-none pt-1">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded border-white/20 bg-white/5 accent-amber-500 cursor-pointer"
+                />
+                <span className="text-xs text-zinc-300 font-medium">
+                  Remember me
+                </span>
+              </label>
 
               <button
                 type="submit"

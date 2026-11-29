@@ -2,61 +2,148 @@
 
 import { revalidatePath } from "next/cache";
 
-import { supabase } from "@/utils/supabase/client";
+import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { MediaType } from "@/types";
 import {
   addWatchlistEntry,
   updateWatchlistEntry,
 } from "@/app/actions/watchlistHelper";
 
-export async function addMovie(formData: FormData) {
-  const title = formData.get("title") as string;
-  const genres = formData.get("genres") as string;
-  const poster_url = formData.get("poster_url") as string;
-  const yearStr = formData.get("release_year") as string;
-  const release_year = yearStr ? parseInt(yearStr, 10) : null;
-  const media_type = (formData.get("type") as MediaType) || "movie";
+/**
+ * Verify the authenticated user from server cookies.
+ * Returns user object if authenticated, throws error otherwise.
+ */
+const getAuthenticatedUser = async (
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+) => {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
 
-  // Watchlist fields are now stored in user_watchlist, not in movie table.
+  if (authError) {
+    if (authError.message?.includes("Auth session missing")) {
+      throw new Error("Authentication session missing. Please sign in again.");
+    }
+    throw new Error(`Authentication error: ${authError.message}`);
+  }
+
+  if (!user) {
+    throw new Error("User not authenticated. Please sign in.");
+  }
+
+  return user;
+};
+
+export async function addMovie(formData: FormData) {
+  const title = (formData.get("title") as string)?.trim();
+  const genres =
+    ((formData.get("genres") ?? formData.get("genre")) as string)?.trim() ||
+    null;
+  const poster_url = (formData.get("poster_url") as string)?.trim() || null;
+  const summary = (formData.get("summary") as string)?.trim() || null;
+  const external_source =
+    (formData.get("external_source") as string)?.trim() || null;
+  const external_id = (formData.get("external_id") as string)?.trim() || null;
+  const yearStr = (formData.get("release_year") as string)?.trim();
+  const release_year = yearStr ? parseInt(yearStr, 10) : null;
+  const media_type =
+    ((formData.get("media_type") ?? formData.get("type")) as MediaType) ||
+    "movie";
 
   if (!title) {
     return { error: "Title is required" };
   }
 
-  // Get current authenticated user for RLS
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  console.log("user →", user);
-  console.log("authError →", authError);
-  if (authError) {
-    const msg = authError.message?.includes("Auth session missing")
-      ? "Auth session missing!"
-      : authError.message;
-    console.error("Auth error fetching user:", authError);
-    return { error: msg };
-  }
-  if (!user) {
-    return { error: "User not authenticated" };
+  const supabase = await createSupabaseServerClient();
+
+  let user;
+  try {
+    user = await getAuthenticatedUser(supabase);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "Authentication failed";
+    return { error: message };
   }
 
-  const { data, error } = await supabase
+  // Prevent duplicate by external source + ID (if available)
+  if (external_source && external_id) {
+    const { data: extDuplicate, error: extDupError } = await supabase
+      .from("media")
+      .select("id, title")
+      .eq("media_type", media_type)
+      .eq("external_source", external_source)
+      .eq("external_id", external_id)
+      .limit(1);
+
+    if (!extDupError && extDuplicate && extDuplicate.length > 0) {
+      return {
+        error: `"${extDuplicate[0].title || title}" already exists in your ${media_type} collection.`,
+      };
+    }
+  }
+
+  // Prevent duplicate titles within the same media type (case-insensitive)
+  const escapedTitle = title.replace(/[%_]/g, "\\$&");
+  const { data: duplicate } = await supabase
     .from("media")
-    .insert([
-      { title, genres, poster_url, release_year, media_type, user_id: user.id },
-    ])
+    .select("id")
+    .eq("media_type", media_type)
+    .ilike("title", escapedTitle)
+    .limit(1);
+
+  if (duplicate && duplicate.length > 0) {
+    return {
+      error: `"${title}" already exists in your ${media_type} collection.`,
+    };
+  }
+
+  const insertPayload = {
+    title,
+    genres,
+    poster_url,
+    summary,
+    external_source,
+    external_id,
+    release_year,
+    media_type,
+    user_id: user.id,
+  };
+
+  let { data, error } = await supabase
+    .from("media")
+    .insert([insertPayload])
     .select("id");
+
+  // Graceful fallback if external_source / external_id columns have not been added yet
+  if (
+    error?.message?.includes("external_source") ||
+    error?.message?.includes("external_id")
+  ) {
+    const {
+      external_source: _src,
+      external_id: _extId,
+      ...fallbackPayload
+    } = insertPayload;
+    void _src;
+    void _extId;
+    ({ data, error } = await supabase
+      .from("media")
+      .insert([fallbackPayload])
+      .select("id"));
+  }
 
   if (error) {
     console.error("Error adding movie:", error);
     return { error: error.message };
   }
 
-  // Insert watchlist entry for the current user if possible
   const movieId = data && data.length ? data[0].id : null;
   if (movieId) {
-    await addWatchlistEntry(movieId, formData);
+    const watchlistResult = await addWatchlistEntry(movieId, formData, user.id);
+    if (watchlistResult.error) {
+      console.error("Watchlist insert warning:", watchlistResult.error);
+    }
   }
 
   revalidatePath("/");
@@ -65,100 +152,201 @@ export async function addMovie(formData: FormData) {
 }
 
 export async function updateMovie(id: number, formData: FormData) {
-  const title = formData.get("title") as string;
-  const genre = formData.get("genre") as string;
-  const poster_url = formData.get("poster_url") as string;
-  const yearStr = formData.get("release_year") as string;
+  const title = (formData.get("title") as string)?.trim();
+  const genres =
+    ((formData.get("genres") ?? formData.get("genre")) as string)?.trim() ||
+    null;
+  const poster_url = (formData.get("poster_url") as string)?.trim() || null;
+  const summary = (formData.get("summary") as string)?.trim() || null;
+  const external_source =
+    (formData.get("external_source") as string)?.trim() || null;
+  const external_id = (formData.get("external_id") as string)?.trim() || null;
+  const yearStr = (formData.get("release_year") as string)?.trim();
   const release_year = yearStr ? parseInt(yearStr, 10) : null;
-  const type = (formData.get("type") as MediaType) || "movie";
+  const media_type =
+    ((formData.get("media_type") ?? formData.get("type")) as MediaType) ||
+    "movie";
 
   if (!title) {
     return { error: "Title is required" };
   }
 
-  // Get current authenticated user for RLS
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError) {
-    console.error("Auth error fetching user:", authError);
-    return { error: authError.message };
-  }
-  if (!user) {
-    return { error: "User not authenticated" };
+  const supabase = await createSupabaseServerClient();
+
+  let user;
+  try {
+    user = await getAuthenticatedUser(supabase);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "Authentication failed";
+    return { error: message };
   }
 
-  const { error } = await supabase
+  // Prevent duplicate by external source + ID (excluding current item)
+  if (external_source && external_id) {
+    const { data: extDuplicate, error: extDupError } = await supabase
+      .from("media")
+      .select("id, title")
+      .eq("media_type", media_type)
+      .eq("external_source", external_source)
+      .eq("external_id", external_id)
+      .neq("id", id)
+      .limit(1);
+
+    if (!extDupError && extDuplicate && extDuplicate.length > 0) {
+      return {
+        error: `"${extDuplicate[0].title || title}" already exists in your ${media_type} collection.`,
+      };
+    }
+  }
+
+  // Prevent renaming to an existing title within the same media type (excluding current item)
+  const escapedTitle = title.replace(/[%_]/g, "\\$&");
+  const { data: duplicate } = await supabase
     .from("media")
-    .update({ title, genre, poster_url, release_year, type })
+    .select("id")
+    .eq("media_type", media_type)
+    .ilike("title", escapedTitle)
+    .neq("id", id)
+    .limit(1);
+
+  if (duplicate && duplicate.length > 0) {
+    return {
+      error: `"${title}" already exists in your ${media_type} collection.`,
+    };
+  }
+
+  const updatePayload = {
+    title,
+    genres,
+    poster_url,
+    summary,
+    external_source,
+    external_id,
+    release_year,
+    media_type,
+  };
+
+  let { data, error } = await supabase
+    .from("media")
+    .update(updatePayload)
     .eq("id", id)
-    .eq("user_id", user.id);
+    .eq("user_id", user.id)
+    .select("id");
+
+  if (
+    error?.message?.includes("external_source") ||
+    error?.message?.includes("external_id")
+  ) {
+    const {
+      external_source: _src,
+      external_id: _extId,
+      ...fallbackPayload
+    } = updatePayload;
+    void _src;
+    void _extId;
+    ({ data, error } = await supabase
+      .from("media")
+      .update(fallbackPayload)
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("id"));
+  }
 
   if (error) {
     console.error("Error updating movie:", error);
     return { error: error.message };
   }
 
-  // Update watchlist entry for the current user
-  await updateWatchlistEntry(id, formData);
+  if (!data || data.length === 0) {
+    return {
+      error:
+        "Unable to update item. You may not have permission or the item was not found.",
+    };
+  }
 
-  if (error) {
-    console.error("Error updating movie:", error);
-    return { error: error.message };
+  const watchlistResult = await updateWatchlistEntry(id, formData, user.id);
+  if (watchlistResult.error) {
+    console.error("Watchlist update warning:", watchlistResult.error);
   }
 
   revalidatePath("/");
-  revalidatePath(`/collection/${type}`);
+  revalidatePath(`/collection/${media_type}`);
   return { success: true };
 }
 
 export async function deleteMovie(id: number) {
-  // Fetch movie type first so we can revalidate the correct path
+  const supabase = await createSupabaseServerClient();
+
+  let user;
+  try {
+    user = await getAuthenticatedUser(supabase);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "Authentication failed";
+    return { error: message };
+  }
+
+  // Fetch media_type first so we can revalidate the correct collection path
   const { data: movie } = await supabase
     .from("media")
-    .select("type")
+    .select("media_type")
     .eq("id", id)
     .single();
 
-  console.log("movie →", movie);
+  // Remove related watchlist entry for this user first (in case FK cascade is not set)
+  const { error: watchlistError } = await supabase
+    .from("user_watchlist")
+    .delete()
+    .eq("media_id", id)
+    .eq("user_id", user.id);
 
-  // Get current authenticated user for RLS
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError) {
-    console.error("Auth error fetching user:", authError);
-    return { error: authError.message };
-  }
-  if (!user) {
-    return { error: "User not authenticated" };
+  if (watchlistError) {
+    console.error("Error deleting watchlist entry:", watchlistError);
   }
 
-  // Delete only if owned by user
-  const { error } = await supabase
+  // Delete media only if owned by user
+  const { data: deleted, error } = await supabase
     .from("media")
     .delete()
     .eq("id", id)
-    .eq("user_id", user.id);
-  console.log("delete error →", error?.message);
+    .eq("user_id", user.id)
+    .select("id");
+
   if (error) {
     console.error("Error deleting movie:", error);
     return { error: error.message };
   }
 
+  if (!deleted || deleted.length === 0) {
+    return {
+      error:
+        "Unable to delete item. You may not have permission or the item was not found.",
+    };
+  }
+
   revalidatePath("/");
-  if (movie?.type) {
-    revalidatePath(`/collection/${movie.type}`);
+  if (movie?.media_type) {
+    revalidatePath(`/collection/${movie.media_type}`);
   }
   return { success: true };
 }
 
 export async function getLatestCollections(limit: number = 6) {
+  const supabase = await createSupabaseServerClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { data: [], error: null };
+  }
+
   const { data, error } = await supabase
     .from("media")
     .select("*")
+    .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(limit);
 
@@ -174,52 +362,100 @@ export async function getFilteredCollection(params: {
   type: MediaType;
   search?: string;
   genre?: string;
+  status?: string;
+  year?: string;
+  favorite?: string;
   page?: number;
   limit?: number;
 }) {
-  const { type, search = "", genre = "", page = 1, limit = 12 } = params;
+  const {
+    type,
+    search = "",
+    genre = "",
+    status = "",
+    year = "",
+    favorite = "",
+    page = 1,
+    limit = 12,
+  } = params;
   const fromOffset = (page - 1) * limit;
   const toOffset = fromOffset + limit - 1;
 
-  // Fetch current user session
+  const supabase = await createSupabaseServerClient();
+
+  // Require authenticated user to view private vault
   const {
     data: { user },
-    error: authError,
   } = await supabase.auth.getUser();
-  if (authError) {
-    console.error("Auth error fetching user:", authError);
-    // Continue without user to fetch public collection
+
+  if (!user) {
+    return { data: [], count: 0, totalPages: 0, error: null };
   }
 
-  // Base query: public collection
-  let query = supabase.from("media").select("*", { count: "exact" });
+  const filterFavoriteOnly = favorite === "true";
+  let watchlistMediaIds: number[] | null = null;
+  if (status || filterFavoriteOnly) {
+    let wlQuery = supabase
+      .from("user_watchlist")
+      .select("media_id")
+      .eq("user_id", user.id);
 
-  // If authenticated, include watchlist join and filter by user
-  // if (user) {
-  //   query = supabase
-  //     .from("media")
-  //     .select("*, user_watchlist!media_id!left(*)", { count: "exact" })
-  //     .eq("user_watchlist.user_id", user.id);
-  // }
+    if (status) {
+      if (status === "unwatched") {
+        wlQuery = wlQuery.in("status", ["unwatched", "plan_to_watch"]);
+      } else if (status === "completed") {
+        wlQuery = wlQuery.in("status", ["completed", "complete"]);
+      } else {
+        wlQuery = wlQuery.eq("status", status);
+      }
+    }
+    if (filterFavoriteOnly) {
+      wlQuery = wlQuery.eq("is_favorite", true);
+    }
 
-  // Apply media type filter (always)
-  query = query.eq("media_type", type);
+    const { data: wlRows, error: wlError } = await wlQuery;
 
-  // Apply user_watchlist filter only when authenticated
-  if (user) {
-    query = query.eq("user_watchlist.user_id", user.id);
+    if (wlError) {
+      console.error("Error filtering by watchlist:", wlError);
+    } else {
+      watchlistMediaIds = (wlRows || []).map((row) => row.media_id);
+      if (watchlistMediaIds.length === 0) {
+        return { data: [], count: 0, totalPages: 0, error: null };
+      }
+    }
   }
 
-  // 4. เงื่อนไข ค้นหา และ แนวหนัง (เหมือนเดิม)
-  // if (search) {
-  //   query = query.ilike("title", `%${search}%`);
-  // }
+  let query = supabase
+    .from("media")
+    .select("*", { count: "exact" })
+    .eq("user_id", user.id)
+    .eq("media_type", type);
 
-  // if (genre) {
-  //   query = query.ilike("genres", `%${genre}%`);
-  // }
+  // Substring search (matches anywhere in title, supports multi-word partial search)
+  const trimmedSearch = search.trim();
+  if (trimmedSearch) {
+    const tokens = trimmedSearch.split(/\s+/).filter(Boolean);
+    for (const token of tokens) {
+      query = query.ilike("title", `%${token}%`);
+    }
+  }
 
-  // Debug removed
+  // Genre substring filter
+  const trimmedGenre = genre.trim();
+  if (trimmedGenre) {
+    query = query.ilike("genres", `%${trimmedGenre}%`);
+  }
+
+  // Release year filter
+  const parsedYear = parseInt(year.trim(), 10);
+  if (!Number.isNaN(parsedYear)) {
+    query = query.eq("release_year", parsedYear);
+  }
+
+  // Status / Favorite filter (via user_watchlist)
+  if (watchlistMediaIds) {
+    query = query.in("id", watchlistMediaIds);
+  }
 
   const { data, error, count } = await query
     .order("created_at", { ascending: false })
@@ -230,16 +466,45 @@ export async function getFilteredCollection(params: {
     return { data: null, totalPages: 0, count: 0, error };
   }
 
-  // Debug removed
+  // Merge user_watchlist entries if user is authenticated
+  const watchlistByMediaId = new Map<number, Record<string, unknown>>();
+  if (user && data && data.length > 0) {
+    const mediaIds = data.map((item) => item.id);
+    const { data: watchlistRows, error: watchlistError } = await supabase
+      .from("user_watchlist")
+      .select("*")
+      .eq("user_id", user.id)
+      .in("media_id", mediaIds);
 
-  const flattenedData = data.map((item) => {
-    const { user_watchlist, ...rest } = item;
-    const watch = user_watchlist?.[0];
+    if (watchlistError) {
+      console.error("Error fetching user_watchlist:", watchlistError);
+    } else if (watchlistRows) {
+      for (const row of watchlistRows) {
+        watchlistByMediaId.set(row.media_id, row);
+      }
+    }
+  }
+
+  const flattenedData = (data || []).map((item) => {
+    const watch = watchlistByMediaId.get(item.id) || null;
     return {
-      ...rest,
-      ...watch, // merge watchlist columns (status, user_rating, etc.)
+      ...item,
+      ...(watch
+        ? {
+            user_rating: (watch.user_rating as number | null) ?? null,
+            status: (watch.status as string | null) ?? null,
+            is_favorite: Boolean(watch.is_favorite),
+            last_watched_season:
+              (watch.last_watched_season as number | null) ?? null,
+            last_watched_episode:
+              (watch.last_watched_episode as number | null) ?? null,
+            total_episodes: (watch.total_episodes as number | null) ?? null,
+            last_read_chapter:
+              (watch.last_read_chapter as number | null) ?? null,
+          }
+        : {}),
       in_watchlist: !!watch,
-      watchlist_entry: watch || null,
+      watchlist_entry: watch,
     };
   });
 
@@ -254,9 +519,20 @@ export async function getFilteredCollection(params: {
 }
 
 export async function getUniqueGenres(type: MediaType) {
+  const supabase = await createSupabaseServerClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return [];
+  }
+
   const { data, error } = await supabase
     .from("media")
     .select("genres")
+    .eq("user_id", user.id)
     .eq("media_type", type);
 
   if (error) {
@@ -275,4 +551,354 @@ export async function getUniqueGenres(type: MediaType) {
   });
 
   return Array.from(genreSet).sort();
+}
+
+export async function getUniqueYears(type: MediaType): Promise<number[]> {
+  const supabase = await createSupabaseServerClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from("media")
+    .select("release_year")
+    .eq("user_id", user.id)
+    .eq("media_type", type)
+    .not("release_year", "is", null);
+
+  if (error) {
+    console.error("Error fetching years:", error);
+    return [];
+  }
+
+  const yearSet = new Set<number>();
+  for (const item of data || []) {
+    if (typeof item.release_year === "number") {
+      yearSet.add(item.release_year);
+    }
+  }
+
+  return Array.from(yearSet).sort((a, b) => b - a);
+}
+
+export async function getHomeUpNext(limit: number = 5) {
+  const supabase = await createSupabaseServerClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return [];
+  }
+
+  const [{ data: mediaRows, error: mediaError }, { data: watchlistRows }] =
+    await Promise.all([
+      supabase
+        .from("media")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false }),
+      supabase.from("user_watchlist").select("*").eq("user_id", user.id),
+    ]);
+
+  if (mediaError || !mediaRows) {
+    console.error("Error fetching home up-next:", mediaError);
+    return [];
+  }
+
+  const watchMap = new Map<number, Record<string, unknown>>();
+  for (const row of watchlistRows || []) {
+    watchMap.set(row.media_id, row);
+  }
+
+  // Group eligible items (watching + unwatched) by media_type
+  const order: MediaType[] = ["series", "anime", "movie", "manga"];
+  const buckets: Record<MediaType, Array<Record<string, unknown>>> = {
+    series: [],
+    anime: [],
+    movie: [],
+    manga: [],
+  };
+
+  for (const item of mediaRows) {
+    const watch = watchMap.get(item.id) || null;
+    const rawStatus = String(watch?.status || "unwatched").toLowerCase();
+    if (rawStatus === "completed" || rawStatus === "complete") {
+      continue;
+    }
+
+    const mType = item.media_type as MediaType;
+    if (!(mType in buckets)) continue;
+
+    buckets[mType].push({
+      ...item,
+      user_rating: (watch?.user_rating as number | null) ?? null,
+      status: (watch?.status as string | null) ?? "unwatched",
+      is_favorite: Boolean(watch?.is_favorite),
+      last_watched_season:
+        (watch?.last_watched_season as number | null) ?? null,
+      last_watched_episode:
+        (watch?.last_watched_episode as number | null) ?? null,
+      total_episodes: (watch?.total_episodes as number | null) ?? null,
+      last_read_chapter: (watch?.last_read_chapter as number | null) ?? null,
+      _isWatching: rawStatus === "watching" ? 1 : 0,
+    });
+  }
+
+  // Within each category: watching (in-progress) first, then latest created_at
+  for (const type of order) {
+    buckets[type].sort((a, b) => {
+      const watchDiff = (b._isWatching as number) - (a._isWatching as number);
+      if (watchDiff !== 0) return watchDiff;
+      return String(b.created_at || "").localeCompare(
+        String(a.created_at || ""),
+      );
+    });
+  }
+
+  // Deterministic round-robin across categories to balance evenly
+  const picked: Array<Record<string, unknown>> = [];
+  let madeProgress = true;
+  while (picked.length < limit && madeProgress) {
+    madeProgress = false;
+    for (const type of order) {
+      if (picked.length >= limit) break;
+      const nextItem = buckets[type].shift();
+      if (nextItem) {
+        const { _isWatching: _ignored, ...cleanItem } = nextItem;
+        void _ignored;
+        picked.push(cleanItem);
+        madeProgress = true;
+      }
+    }
+  }
+
+  // Final display order: watching (in-progress) first, then latest created_at
+  picked.sort((a, b) => {
+    const aWatching = String(a.status || "").toLowerCase() === "watching" ? 1 : 0;
+    const bWatching = String(b.status || "").toLowerCase() === "watching" ? 1 : 0;
+    if (bWatching !== aWatching) return bWatching - aWatching;
+    return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+  });
+
+  return picked;
+}
+
+export type DashboardStats = {
+  total: number;
+  completed: number;
+  watching: number;
+  unwatched: number;
+  favorites: number;
+  ratedCount: number;
+  avgRating: number | null;
+  completionRate: number;
+  byType: { type: MediaType; count: number }[];
+  topGenres: { genre: string; count: number }[];
+  ratingBuckets: { label: string; count: number }[];
+  monthlyActivity: { label: string; count: number }[];
+  inProgressItems: {
+    id: number;
+    title: string;
+    media_type: MediaType;
+    poster_url: string | null;
+    last_watched_season: number | null;
+    last_watched_episode: number | null;
+    total_episodes: number | null;
+    last_read_chapter: number | null;
+  }[];
+  favoriteItems: {
+    id: number;
+    title: string;
+    media_type: MediaType;
+    poster_url: string | null;
+    user_rating: number | null;
+    release_year: number | null;
+  }[];
+};
+
+export async function getDashboardStats(): Promise<{
+  data: DashboardStats | null;
+  authenticated: boolean;
+}> {
+  const supabase = await createSupabaseServerClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { data: null, authenticated: false };
+  }
+
+  const [{ data: mediaRows }, { data: watchlistRows }] = await Promise.all([
+    supabase
+      .from("media")
+      .select("id, title, media_type, release_year, genres, poster_url, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("user_watchlist")
+      .select("*")
+      .eq("user_id", user.id),
+  ]);
+
+  const media = mediaRows || [];
+  const watchMap = new Map<number, Record<string, unknown>>();
+  for (const row of watchlistRows || []) {
+    watchMap.set(row.media_id, row);
+  }
+
+  const typeCounts: Record<MediaType, number> = {
+    movie: 0,
+    series: 0,
+    anime: 0,
+    manga: 0,
+  };
+
+  let completed = 0;
+  let watching = 0;
+  let unwatched = 0;
+  let favorites = 0;
+  let ratingSum = 0;
+  let ratedCount = 0;
+
+  const genreCounts = new Map<string, number>();
+  const ratingBins = [0, 0, 0, 0, 0]; // 0-2, 2.5-4, 4.5-6, 6.5-8, 8.5-10
+
+  // Last 6 months buckets
+  const now = new Date();
+  const monthBuckets: { key: string; label: string; count: number }[] = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const label = d.toLocaleString("en-US", { month: "short" });
+    monthBuckets.push({ key, label, count: 0 });
+  }
+  const monthMap = new Map(monthBuckets.map((m) => [m.key, m]));
+
+  const inProgressItems: DashboardStats["inProgressItems"] = [];
+  const favoriteItems: DashboardStats["favoriteItems"] = [];
+
+  for (const item of media) {
+    const mType = item.media_type as MediaType;
+    if (mType in typeCounts) {
+      typeCounts[mType]++;
+    }
+
+    const watch = watchMap.get(item.id);
+    const rawStatus = String(watch?.status || "unwatched").toLowerCase();
+    if (rawStatus === "completed" || rawStatus === "complete") {
+      completed++;
+    } else if (rawStatus === "watching") {
+      watching++;
+      if (inProgressItems.length < 6) {
+        inProgressItems.push({
+          id: item.id,
+          title: item.title || "Untitled",
+          media_type: mType,
+          poster_url: item.poster_url || null,
+          last_watched_season:
+            (watch?.last_watched_season as number | null) ?? null,
+          last_watched_episode:
+            (watch?.last_watched_episode as number | null) ?? null,
+          total_episodes: (watch?.total_episodes as number | null) ?? null,
+          last_read_chapter:
+            (watch?.last_read_chapter as number | null) ?? null,
+        });
+      }
+    } else {
+      unwatched++;
+    }
+
+    const rating =
+      typeof watch?.user_rating === "number" ? watch.user_rating : null;
+    if (rating !== null && rating > 0) {
+      ratingSum += rating;
+      ratedCount++;
+      if (rating <= 2) ratingBins[0]++;
+      else if (rating <= 4) ratingBins[1]++;
+      else if (rating <= 6) ratingBins[2]++;
+      else if (rating <= 8) ratingBins[3]++;
+      else ratingBins[4]++;
+    }
+
+    if (watch?.is_favorite) {
+      favorites++;
+      if (favoriteItems.length < 6) {
+        favoriteItems.push({
+          id: item.id,
+          title: item.title || "Untitled",
+          media_type: mType,
+          poster_url: item.poster_url || null,
+          user_rating: rating,
+          release_year: item.release_year ?? null,
+        });
+      }
+    }
+
+    if (item.genres) {
+      for (const g of String(item.genres).split(",")) {
+        const cleaned = g.trim();
+        if (cleaned) {
+          genreCounts.set(cleaned, (genreCounts.get(cleaned) || 0) + 1);
+        }
+      }
+    }
+
+    if (item.created_at) {
+      const d = new Date(item.created_at);
+      if (!Number.isNaN(d.getTime())) {
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        const bucket = monthMap.get(key);
+        if (bucket) bucket.count++;
+      }
+    }
+  }
+
+  const total = media.length;
+  const topGenres = Array.from(genreCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([genre, count]) => ({ genre, count }));
+
+  return {
+    authenticated: true,
+    data: {
+      total,
+      completed,
+      watching,
+      unwatched,
+      favorites,
+      ratedCount,
+      avgRating: ratedCount > 0 ? Number((ratingSum / ratedCount).toFixed(1)) : null,
+      completionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
+      byType: [
+        { type: "movie", count: typeCounts.movie },
+        { type: "series", count: typeCounts.series },
+        { type: "anime", count: typeCounts.anime },
+        { type: "manga", count: typeCounts.manga },
+      ],
+      topGenres,
+      ratingBuckets: [
+        { label: "1–2", count: ratingBins[0] },
+        { label: "3–4", count: ratingBins[1] },
+        { label: "5–6", count: ratingBins[2] },
+        { label: "7–8", count: ratingBins[3] },
+        { label: "9–10", count: ratingBins[4] },
+      ],
+      monthlyActivity: monthBuckets.map(({ label, count }) => ({
+        label,
+        count,
+      })),
+      inProgressItems,
+      favoriteItems,
+    },
+  };
 }

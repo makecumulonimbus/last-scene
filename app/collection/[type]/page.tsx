@@ -5,7 +5,9 @@ import FiltersForm from "@/components/FiltersForm";
 import {
   getFilteredCollection,
   getUniqueGenres,
+  getUniqueYears,
 } from "@/app/actions/mediaActions";
+import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { MediaType } from "@/types";
 import {
   ChevronLeft,
@@ -15,6 +17,8 @@ import {
   Tv,
   Swords,
   BookOpen,
+  Lock,
+  LayoutDashboard,
 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -24,7 +28,14 @@ export const revalidate = 0; // Dynamic rendering
 
 interface CollectionPageProps {
   params: Promise<{ type: string }>;
-  searchParams: Promise<{ q?: string; genre?: string; page?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    genre?: string;
+    status?: string;
+    year?: string;
+    favorite?: string;
+    page?: string;
+  }>;
 }
 
 export default async function CollectionPage({
@@ -43,29 +54,16 @@ export default async function CollectionPage({
   const resolvedSearchParams = await searchParams;
   const q = resolvedSearchParams.q || "";
   const genre = resolvedSearchParams.genre || "";
+  const status = resolvedSearchParams.status || "";
+  const year = resolvedSearchParams.year || "";
+  const favorite = resolvedSearchParams.favorite || "";
   const page = parseInt(resolvedSearchParams.page || "1", 10);
 
-  // Detect device from user-agent on the server to dynamically set query limit
-  const headersList = await headers();
-  const userAgent = headersList.get("user-agent") || "";
-  const isMobile = /mobile|android|iphone|phone/i.test(userAgent);
-  const isTablet = /ipad|tablet/i.test(userAgent);
-  const limit = isMobile ? (isTablet ? 8 : 4) : 12;
-
+  // Check authentication before querying any private vault data
+  const supabase = await createSupabaseServerClient();
   const {
-    data: movies,
-    totalPages,
-    count,
-    error,
-  } = await getFilteredCollection({
-    type: mediaType,
-    search: q,
-    genre,
-    page,
-    limit,
-  });
-
-  const genres = await getUniqueGenres(mediaType);
+    data: { user },
+  } = await supabase.auth.getUser();
 
   // Styling helpers
   const categoryMeta = {
@@ -93,11 +91,116 @@ export default async function CollectionPage({
 
   const Icon = categoryMeta.icon;
 
+  const navCategories: {
+    type: MediaType;
+    label: string;
+    icon: typeof Clapperboard;
+  }[] = [
+    { type: "movie", label: "Movie", icon: Clapperboard },
+    { type: "series", label: "Series", icon: Tv },
+    { type: "anime", label: "Anime", icon: Swords },
+    { type: "manga", label: "Manga", icon: BookOpen },
+  ];
+
+  // Vault Locked view for unauthenticated visitors
+  if (!user) {
+    return (
+      <div className="relative min-h-screen bg-[#030303] text-zinc-100 font-sans pb-24 overflow-hidden">
+        <div className="projector-glow" />
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <header className="py-8 flex items-center justify-between border-b border-white/5 mb-16">
+            <div className="flex items-center gap-6">
+              <Link
+                href="/"
+                className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors group"
+              >
+                <ChevronLeft
+                  size={16}
+                  className="group-hover:-translate-x-0.5 transition-transform"
+                />
+                <Home size={16} />
+                <span className="text-sm font-semibold">Home</span>
+              </Link>
+              <span className="h-4 w-px bg-white/10" />
+              <div className="flex items-center gap-2">
+                <Icon size={18} className="text-amber-500" />
+                <span className="text-sm font-extrabold tracking-widest text-white uppercase select-none">
+                  {categoryMeta.title}
+                </span>
+              </div>
+            </div>
+
+            <AuthButton />
+          </header>
+
+          <main className="flex items-center justify-center py-12">
+            <div className="w-full max-w-md bg-[#0e0e10]/80 border border-white/10 rounded-3xl p-8 sm:p-10 text-center shadow-[0_0_50px_rgba(0,0,0,0.7)] animate-fade-in">
+              <div className="w-16 h-16 mx-auto mb-6 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shadow-[0_0_25px_rgba(245,158,11,0.15)]">
+                <Lock size={28} />
+              </div>
+
+              <h1 className="text-2xl font-black text-white tracking-tight uppercase">
+                Vault Locked
+              </h1>
+              <p className="text-zinc-400 text-sm mt-2.5 leading-relaxed">
+                Sign in to access your private{" "}
+                <span className="text-amber-400 font-semibold">
+                  {categoryMeta.title}
+                </span>{" "}
+                collection.
+              </p>
+
+              <div className="mt-7 flex flex-col items-center gap-4">
+                <AuthButton />
+                <Link
+                  href="/"
+                  className="text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-colors"
+                >
+                  ← Back to Home
+                </Link>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  // Detect device from user-agent on the server to dynamically set query limit
+  const headersList = await headers();
+  const userAgent = headersList.get("user-agent") || "";
+  const isMobile = /mobile|android|iphone|phone/i.test(userAgent);
+  const isTablet = /ipad|tablet/i.test(userAgent);
+  const limit = isMobile ? (isTablet ? 8 : 4) : 15;
+
+  const [
+    { data: movies, totalPages, count, error },
+    genres,
+    years,
+  ] = await Promise.all([
+    getFilteredCollection({
+      type: mediaType,
+      search: q,
+      genre,
+      status,
+      year,
+      favorite,
+      page,
+      limit,
+    }),
+    getUniqueGenres(mediaType),
+    getUniqueYears(mediaType),
+  ]);
+
   // Build Pagination URLs
   const getPageUrl = (targetPage: number) => {
     const paramsObj = new URLSearchParams();
     if (q) paramsObj.set("q", q);
     if (genre) paramsObj.set("genre", genre);
+    if (status) paramsObj.set("status", status);
+    if (year) paramsObj.set("year", year);
+    if (favorite) paramsObj.set("favorite", favorite);
     paramsObj.set("page", targetPage.toString());
     return `/collection/${mediaType}?${paramsObj.toString()}`;
   };
@@ -110,31 +213,85 @@ export default async function CollectionPage({
       {/* Main Container */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         {/* Header Navigation */}
-        <header className="py-8 flex items-center justify-between border-b border-white/5 mb-8">
-          <div className="flex items-center gap-6">
-            <Link
-              href="/"
-              className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors group"
-            >
-              <ChevronLeft
-                size={16}
-                className="group-hover:-translate-x-0.5 transition-transform"
-              />
-              <Home size={16} />
-              <span className="text-sm font-semibold">Home</span>
-            </Link>
-            <span className="h-4 w-px bg-white/10" />
-            <div className="flex items-center gap-2">
-              <Icon size={18} className="text-amber-500" />
-              <span className="text-sm font-extrabold tracking-widest text-white uppercase select-none">
-                {categoryMeta.title}
-              </span>
+        <header className="py-6 sm:py-8 border-b border-white/5 mb-8">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-4 sm:gap-6">
+              <Link
+                href="/"
+                className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors group shrink-0"
+              >
+                <ChevronLeft
+                  size={16}
+                  className="group-hover:-translate-x-0.5 transition-transform"
+                />
+                <Home size={16} />
+                <span className="text-sm font-semibold">Home</span>
+              </Link>
+
+              <span className="hidden md:block h-4 w-px bg-white/10" />
+
+              {/* Desktop Category Switcher */}
+              <nav
+                aria-label="Collections"
+                className="hidden md:flex items-center gap-1 bg-[#0e0e10]/80 border border-white/5 p-1 rounded-xl"
+              >
+                {navCategories.map((cat) => {
+                  const CatIcon = cat.icon;
+                  const isActive = cat.type === mediaType;
+                  return (
+                    <Link
+                      key={cat.type}
+                      href={`/collection/${cat.type}`}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+                        isActive
+                          ? "bg-amber-500/15 text-amber-400 border border-amber-500/30 shadow-[0_0_12px_rgba(245,158,11,0.12)]"
+                          : "text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent"
+                      }`}
+                    >
+                      <CatIcon size={14} />
+                      <span>{cat.label}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <Link
+                href="/dashboard"
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 hover:border-amber-500/40 text-amber-400 text-xs font-bold transition-all active:scale-95"
+              >
+                <LayoutDashboard size={14} />
+                <span className="hidden sm:inline">Dashboard</span>
+              </Link>
+              <AuthButton />
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <AuthButton />
-          </div>
+          {/* Mobile Category Switcher */}
+          <nav
+            aria-label="Collections"
+            className="flex md:hidden items-center gap-1.5 mt-4 overflow-x-auto pb-1"
+          >
+            {navCategories.map((cat) => {
+              const CatIcon = cat.icon;
+              const isActive = cat.type === mediaType;
+              return (
+                <Link
+                  key={cat.type}
+                  href={`/collection/${cat.type}`}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider shrink-0 transition-all ${
+                    isActive
+                      ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                      : "bg-[#0e0e10]/80 text-zinc-400 hover:text-white border border-white/5"
+                  }`}
+                >
+                  <CatIcon size={13} />
+                  <span>{cat.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
         </header>
 
         {/* Hero Section */}
@@ -152,7 +309,16 @@ export default async function CollectionPage({
         </div>
 
         {/* Filters Form */}
-        {/* <FiltersForm q={q} genre={genre} genres={genres} /> */}
+        <FiltersForm
+          q={q}
+          genre={genre}
+          status={status}
+          year={year}
+          favorite={favorite}
+          genres={genres}
+          years={years}
+          mediaType={mediaType}
+        />
 
         {/* Movie Grid */}
         <main>

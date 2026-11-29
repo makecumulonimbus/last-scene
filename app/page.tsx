@@ -5,10 +5,14 @@ import {
   Swords,
   BookOpen,
   ChevronRight,
+  LayoutDashboard,
 } from "lucide-react";
 import Link from "next/link";
 import AuthButton from "@/components/AuthButton";
-import { headers } from "next/headers";
+import MediaCard from "@/components/MediaCard";
+import { getHomeUpNext } from "@/app/actions/mediaActions";
+import { createSupabaseServerClient } from "@/utils/supabase/server";
+import type { MediaType, Movie } from "@/types";
 
 
 export const metadata = {
@@ -20,14 +24,41 @@ export const metadata = {
 export const revalidate = 0; // Dynamic rendering
 
 export default async function Home() {
-  // Detect device from user-agent on the server to dynamically set query limit
-  const headersList = await headers();
-  const userAgent = headersList.get("user-agent") || "";
-  const isMobile = /mobile|android|iphone|phone/i.test(userAgent);
-  const isTablet = /ipad|tablet/i.test(userAgent);
-  const limit = isMobile ? (isTablet ? 4 : 2) : 6;
+  // Check auth to conditionally show Dashboard shortcut & category counts
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  const categories = [
+  const categoryCounts: Record<MediaType, number> | null = user
+    ? { movie: 0, series: 0, anime: 0, manga: 0 }
+    : null;
+
+  let upNextItems: Movie[] = [];
+
+  if (user && categoryCounts) {
+    const [{ data: rows }, upNext] = await Promise.all([
+      supabase.from("media").select("media_type").eq("user_id", user.id),
+      getHomeUpNext(5),
+    ]);
+
+    for (const row of rows || []) {
+      const t = row.media_type as MediaType;
+      if (t in categoryCounts) {
+        categoryCounts[t]++;
+      }
+    }
+
+    upNextItems = upNext as unknown as Movie[];
+  }
+
+  const categories: {
+    name: string;
+    path: string;
+    icon: typeof Clapperboard;
+    countName: MediaType;
+    desc: string;
+  }[] = [
     {
       name: "Movie",
       path: "/collection/movie",
@@ -76,7 +107,18 @@ export default async function Home() {
             </span>
           </div>
 
-          <AuthButton />
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            {user && (
+              <Link
+                href="/dashboard"
+                className="flex items-center gap-2 px-3 py-2 sm:px-4 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 hover:border-amber-500/40 text-amber-400 text-xs font-bold transition-all active:scale-95"
+              >
+                <LayoutDashboard size={14} />
+                <span className="hidden sm:inline">Dashboard</span>
+              </Link>
+            )}
+            <AuthButton />
+          </div>
         </header>
 
         {/* Hero Section */}
@@ -106,6 +148,7 @@ export default async function Home() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             {categories.map((cat) => {
               const Icon = cat.icon;
+              const count = categoryCounts ? categoryCounts[cat.countName] : null;
               return (
                 <Link
                   href={cat.path}
@@ -113,8 +156,26 @@ export default async function Home() {
                   className="group relative bg-[#0e0e10]/80 p-4 sm:p-6 rounded-xl sm:rounded-2xl border border-white/5 hover:border-amber-500/30 transition-all duration-300 flex flex-col justify-between hover:shadow-[0_0_25px_rgba(245,158,11,0.05)] cursor-pointer"
                 >
                   <div>
-                    <div className="w-8 h-8 sm:w-12 sm:h-12 bg-white/5 rounded-lg sm:rounded-xl flex items-center justify-center text-zinc-400 group-hover:text-amber-500 group-hover:bg-amber-500/10 transition-colors mb-3 sm:mb-6 border border-white/5">
-                      <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
+                    <div className="flex items-start justify-between gap-2 mb-3 sm:mb-6">
+                      <div className="w-8 h-8 sm:w-12 sm:h-12 bg-white/5 rounded-lg sm:rounded-xl flex items-center justify-center text-zinc-400 group-hover:text-amber-500 group-hover:bg-amber-500/10 transition-colors border border-white/5">
+                        <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
+                      </div>
+                      {count !== null && (
+                        <div className="text-right leading-none">
+                          <span
+                            className={`block text-2xl sm:text-3xl font-black tabular-nums tracking-tight transition-colors ${
+                              count > 0
+                                ? "text-amber-400 group-hover:text-amber-300"
+                                : "text-zinc-600 group-hover:text-zinc-400"
+                            }`}
+                          >
+                            {count}
+                          </span>
+                          <span className="block text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-zinc-500 mt-1">
+                            {count === 1 ? "item" : "items"}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <h3 className="text-sm sm:text-xl font-bold text-white group-hover:text-amber-400 transition-colors mb-1 sm:mb-2">
                       {cat.name}
@@ -133,6 +194,33 @@ export default async function Home() {
           </div>
         </section>
 
+        {/* Up Next: In-Progress & Unwatched across all categories (logged-in only) */}
+        {user && upNextItems.length > 0 && (
+          <section className="animate-slide-up">
+            <div className="flex items-center justify-between mb-8">
+              <div className="flex items-center gap-3">
+                <span className="h-6 w-1 bg-amber-500 rounded-full" />
+                <h2 className="text-xs font-extrabold tracking-[0.2em] text-zinc-400 uppercase">
+                  Up Next
+                </h2>
+              </div>
+              <span className="text-[11px] font-semibold text-zinc-500">
+                In Progress &amp; Unwatched
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+              {upNextItems.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className={idx === 4 ? "hidden lg:block" : ""}
+                >
+                  <MediaCard movie={item} showTypeBadge />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
       </div>
     </div>
