@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import {
   Film,
   Clapperboard,
@@ -6,6 +7,9 @@ import {
   BookOpen,
   ChevronRight,
   LayoutDashboard,
+  Sparkles,
+  Star,
+  BarChart3,
 } from "lucide-react";
 import Link from "next/link";
 import AuthButton from "@/components/AuthButton";
@@ -13,7 +17,6 @@ import MediaCard from "@/components/MediaCard";
 import { getHomeUpNext } from "@/app/actions/mediaActions";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import type { MediaType, Movie } from "@/types";
-
 
 export const metadata = {
   title: "LastScene — Your Personal Media Vault",
@@ -23,71 +26,154 @@ export const metadata = {
 
 export const revalidate = 0; // Dynamic rendering
 
+const CATEGORIES: {
+  name: string;
+  path: string;
+  icon: typeof Clapperboard;
+  countName: MediaType;
+  desc: string;
+}[] = [
+  {
+    name: "Movie",
+    path: "/collection/movie",
+    icon: Clapperboard,
+    countName: "movie",
+    desc: "Films & cinematic experiences",
+  },
+  {
+    name: "Series",
+    path: "/collection/series",
+    icon: Tv,
+    countName: "series",
+    desc: "Dramas & multi-episode shows",
+  },
+  {
+    name: "Anime",
+    path: "/collection/anime",
+    icon: Swords,
+    countName: "anime",
+    desc: "Anime & animated features",
+  },
+  {
+    name: "Manga",
+    path: "/collection/manga",
+    icon: BookOpen,
+    countName: "manga",
+    desc: "Comics, novels & graphic logs",
+  },
+];
+
+function CategoryCountSkeleton() {
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      <div className="h-7 sm:h-8 w-12 sm:w-14 rounded-lg bg-white/10 animate-pulse" />
+      <div className="h-2.5 w-9 rounded bg-white/5 animate-pulse" />
+    </div>
+  );
+}
+
+async function CategoryCountBadge({
+  userId,
+  mediaType,
+}: {
+  userId: string;
+  mediaType: MediaType;
+}) {
+  const supabase = await createSupabaseServerClient();
+  const { count } = await supabase
+    .from("media")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("media_type", mediaType);
+
+  const total = count || 0;
+
+  return (
+    <div className="text-right leading-none">
+      <span
+        className={`block text-2xl sm:text-3xl font-black tabular-nums tracking-tight transition-colors ${
+          total > 0
+            ? "text-amber-400 group-hover:text-amber-300"
+            : "text-zinc-600 group-hover:text-zinc-400"
+        }`}
+      >
+        {total}
+      </span>
+      <span className="block text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-zinc-500 mt-1">
+        {total === 1 ? "item" : "items"}
+      </span>
+    </div>
+  );
+}
+
+function UpNextSkeleton() {
+  return (
+    <section>
+      <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center gap-3">
+          <span className="h-6 w-1 bg-amber-500/40 rounded-full" />
+          <div className="h-3.5 w-20 rounded bg-white/10 animate-pulse" />
+        </div>
+        <div className="h-3 w-32 rounded bg-white/5 animate-pulse" />
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+        {Array.from({ length: 5 }).map((_, idx) => (
+          <div
+            key={idx}
+            className={`rounded-2xl overflow-hidden border border-white/5 bg-[#0e0e10]/80 ${
+              idx === 4 ? "hidden lg:block" : ""
+            }`}
+          >
+            <div className="aspect-[2/3] w-full bg-white/[0.06] animate-pulse" />
+            <div className="p-4 space-y-2.5">
+              <div className="h-4 w-3/4 rounded bg-white/10 animate-pulse" />
+              <div className="h-3 w-1/2 rounded bg-white/5 animate-pulse" />
+              <div className="pt-3 border-t border-white/5 flex gap-2">
+                <div className="h-5 w-16 rounded bg-white/5 animate-pulse" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+async function UpNextSection() {
+  const upNextItems = (await getHomeUpNext(5)) as unknown as Movie[];
+  if (!upNextItems.length) return null;
+
+  return (
+    <section className="animate-slide-up">
+      <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center gap-3">
+          <span className="h-6 w-1 bg-amber-500 rounded-full" />
+          <h2 className="text-xs font-extrabold tracking-[0.2em] text-zinc-400 uppercase">
+            Up Next
+          </h2>
+        </div>
+        <span className="text-[11px] font-semibold text-zinc-500">
+          In Progress &amp; Unwatched
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+        {upNextItems.map((item, idx) => (
+          <div key={item.id} className={idx === 4 ? "hidden lg:block" : ""}>
+            <MediaCard movie={item} showTypeBadge />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default async function Home() {
-  // Check auth to conditionally show Dashboard shortcut & category counts
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const categoryCounts: Record<MediaType, number> | null = user
-    ? { movie: 0, series: 0, anime: 0, manga: 0 }
-    : null;
-
-  let upNextItems: Movie[] = [];
-
-  if (user && categoryCounts) {
-    const [{ data: rows }, upNext] = await Promise.all([
-      supabase.from("media").select("media_type").eq("user_id", user.id),
-      getHomeUpNext(5),
-    ]);
-
-    for (const row of rows || []) {
-      const t = row.media_type as MediaType;
-      if (t in categoryCounts) {
-        categoryCounts[t]++;
-      }
-    }
-
-    upNextItems = upNext as unknown as Movie[];
-  }
-
-  const categories: {
-    name: string;
-    path: string;
-    icon: typeof Clapperboard;
-    countName: MediaType;
-    desc: string;
-  }[] = [
-    {
-      name: "Movie",
-      path: "/collection/movie",
-      icon: Clapperboard,
-      countName: "movie",
-      desc: "Films & cinematic experiences",
-    },
-    {
-      name: "Series",
-      path: "/collection/series",
-      icon: Tv,
-      countName: "series",
-      desc: "Dramas & multi-episode shows",
-    },
-    {
-      name: "Anime",
-      path: "/collection/anime",
-      icon: Swords,
-      countName: "anime",
-      desc: "Anime & animated features",
-    },
-    {
-      name: "Manga",
-      path: "/collection/manga",
-      icon: BookOpen,
-      countName: "manga",
-      desc: "Comics, novels & graphic logs",
-    },
-  ];
 
   return (
     <div className="relative min-h-screen bg-[#030303] text-zinc-100 font-sans pb-24 overflow-hidden">
@@ -130,9 +216,9 @@ export default async function Home() {
             </span>
           </h1>
           <p className="text-zinc-400 text-base sm:text-lg max-w-xl mx-auto leading-relaxed">
-            "Because the end of a story is just the beginning of a memory.
+            &ldquo;Because the end of a story is just the beginning of a memory.
             Archive the movies, series, animation, and manga that stayed with
-            you until the final frame."
+            you until the final frame.&rdquo;
           </p>
         </div>
 
@@ -146,9 +232,8 @@ export default async function Home() {
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-            {categories.map((cat) => {
+            {CATEGORIES.map((cat) => {
               const Icon = cat.icon;
-              const count = categoryCounts ? categoryCounts[cat.countName] : null;
               return (
                 <Link
                   href={cat.path}
@@ -160,21 +245,13 @@ export default async function Home() {
                       <div className="w-8 h-8 sm:w-12 sm:h-12 bg-white/5 rounded-lg sm:rounded-xl flex items-center justify-center text-zinc-400 group-hover:text-amber-500 group-hover:bg-amber-500/10 transition-colors border border-white/5">
                         <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
                       </div>
-                      {count !== null && (
-                        <div className="text-right leading-none">
-                          <span
-                            className={`block text-2xl sm:text-3xl font-black tabular-nums tracking-tight transition-colors ${
-                              count > 0
-                                ? "text-amber-400 group-hover:text-amber-300"
-                                : "text-zinc-600 group-hover:text-zinc-400"
-                            }`}
-                          >
-                            {count}
-                          </span>
-                          <span className="block text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-zinc-500 mt-1">
-                            {count === 1 ? "item" : "items"}
-                          </span>
-                        </div>
+                      {user && (
+                        <Suspense fallback={<CategoryCountSkeleton />}>
+                          <CategoryCountBadge
+                            userId={user.id}
+                            mediaType={cat.countName}
+                          />
+                        </Suspense>
                       )}
                     </div>
                     <h3 className="text-sm sm:text-xl font-bold text-white group-hover:text-amber-400 transition-colors mb-1 sm:mb-2">
@@ -194,34 +271,74 @@ export default async function Home() {
           </div>
         </section>
 
-        {/* Up Next: In-Progress & Unwatched across all categories (logged-in only) */}
-        {user && upNextItems.length > 0 && (
+        {/* Up Next (logged in) or Static Feature Highlights (logged out) */}
+        {user ? (
+          <Suspense fallback={<UpNextSkeleton />}>
+            <UpNextSection />
+          </Suspense>
+        ) : (
           <section className="animate-slide-up">
-            <div className="flex items-center justify-between mb-8">
-              <div className="flex items-center gap-3">
-                <span className="h-6 w-1 bg-amber-500 rounded-full" />
-                <h2 className="text-xs font-extrabold tracking-[0.2em] text-zinc-400 uppercase">
-                  Up Next
-                </h2>
-              </div>
-              <span className="text-[11px] font-semibold text-zinc-500">
-                In Progress &amp; Unwatched
-              </span>
+            <div className="flex items-center gap-3 mb-8">
+              <span className="h-6 w-1 bg-amber-500 rounded-full" />
+              <h2 className="text-xs font-extrabold tracking-[0.2em] text-zinc-400 uppercase">
+                Inside The Vault
+              </h2>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
-              {upNextItems.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className={idx === 4 ? "hidden lg:block" : ""}
-                >
-                  <MediaCard movie={item} showTypeBadge />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+              <div className="bg-[#0e0e10]/60 border border-white/5 rounded-2xl p-6 flex flex-col gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                  <Sparkles size={18} />
                 </div>
-              ))}
+                <h3 className="text-base font-bold text-white">
+                  Smart Auto-Fill
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Instant search powered by TMDB &amp; AniList to auto-fill
+                  posters, genres, release years, and synopses.
+                </p>
+              </div>
+
+              <div className="bg-[#0e0e10]/60 border border-white/5 rounded-2xl p-6 flex flex-col gap-3">
+                <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+                  <Star size={18} />
+                </div>
+                <h3 className="text-base font-bold text-white">
+                  Track Every Scene
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Keep track of seasons, episodes, manga chapters, personal
+                  ratings, and favorite titles in one place.
+                </p>
+              </div>
+
+              <div className="bg-[#0e0e10]/60 border border-white/5 rounded-2xl p-6 flex flex-col gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                  <BarChart3 size={18} />
+                </div>
+                <h3 className="text-base font-bold text-white">
+                  Visual Dashboard
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Explore clean charts of your collection mix, top genres,
+                  rating spread, and monthly archiving activity.
+                </p>
+              </div>
             </div>
           </section>
         )}
 
+        {/* Minimal Footer */}
+        <footer className="mt-24 pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-600">
+          <div className="flex items-center gap-2">
+            <span className="font-extrabold tracking-[0.2em] text-zinc-400 uppercase">
+              Last<span className="text-amber-500/80">Scene</span>
+            </span>
+            <span>•</span>
+            <span>Personal Media Archive</span>
+          </div>
+          <span>Movies · Series · Anime · Manga</span>
+        </footer>
       </div>
     </div>
   );

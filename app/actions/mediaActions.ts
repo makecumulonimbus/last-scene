@@ -35,6 +35,35 @@ const getAuthenticatedUser = async (
   return user;
 };
 
+/**
+ * Fetch all rows from a Supabase query beyond the default 1,000-row PostgREST cap.
+ */
+async function fetchAllRows<T = Record<string, unknown>>(
+  buildQuery: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize: number = 1000,
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  const all: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await buildQuery(from, from + pageSize - 1);
+    if (error) {
+      return { data: all, error };
+    }
+    const rows = data || [];
+    all.push(...rows);
+    if (rows.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return { data: all, error: null };
+}
+
 export async function addMovie(formData: FormData) {
   const title = (formData.get("title") as string)?.trim();
   const genres =
@@ -395,30 +424,34 @@ export async function getFilteredCollection(params: {
   const filterFavoriteOnly = favorite === "true";
   let watchlistMediaIds: number[] | null = null;
   if (status || filterFavoriteOnly) {
-    let wlQuery = supabase
-      .from("user_watchlist")
-      .select("media_id")
-      .eq("user_id", user.id);
+    const { data: wlRows, error: wlError } = await fetchAllRows<{
+      media_id: number;
+    }>((from, to) => {
+      let wlQuery = supabase
+        .from("user_watchlist")
+        .select("media_id")
+        .eq("user_id", user.id);
 
-    if (status) {
-      if (status === "unwatched") {
-        wlQuery = wlQuery.in("status", ["unwatched", "plan_to_watch"]);
-      } else if (status === "completed") {
-        wlQuery = wlQuery.in("status", ["completed", "complete"]);
-      } else {
-        wlQuery = wlQuery.eq("status", status);
+      if (status) {
+        if (status === "unwatched") {
+          wlQuery = wlQuery.in("status", ["unwatched", "plan_to_watch"]);
+        } else if (status === "completed") {
+          wlQuery = wlQuery.in("status", ["completed", "complete"]);
+        } else {
+          wlQuery = wlQuery.eq("status", status);
+        }
       }
-    }
-    if (filterFavoriteOnly) {
-      wlQuery = wlQuery.eq("is_favorite", true);
-    }
+      if (filterFavoriteOnly) {
+        wlQuery = wlQuery.eq("is_favorite", true);
+      }
 
-    const { data: wlRows, error: wlError } = await wlQuery;
+      return wlQuery.range(from, to);
+    });
 
     if (wlError) {
       console.error("Error filtering by watchlist:", wlError);
     } else {
-      watchlistMediaIds = (wlRows || []).map((row) => row.media_id);
+      watchlistMediaIds = wlRows.map((row) => row.media_id);
       if (watchlistMediaIds.length === 0) {
         return { data: [], count: 0, totalPages: 0, error: null };
       }
@@ -599,12 +632,21 @@ export async function getHomeUpNext(limit: number = 5) {
 
   const [{ data: mediaRows, error: mediaError }, { data: watchlistRows }] =
     await Promise.all([
-      supabase
-        .from("media")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false }),
-      supabase.from("user_watchlist").select("*").eq("user_id", user.id),
+      fetchAllRows((from, to) =>
+        supabase
+          .from("media")
+          .select("*")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .range(from, to),
+      ),
+      fetchAllRows((from, to) =>
+        supabase
+          .from("user_watchlist")
+          .select("*")
+          .eq("user_id", user.id)
+          .range(from, to),
+      ),
     ]);
 
   if (mediaError || !mediaRows) {
@@ -738,15 +780,31 @@ export async function getDashboardStats(): Promise<{
   }
 
   const [{ data: mediaRows }, { data: watchlistRows }] = await Promise.all([
-    supabase
-      .from("media")
-      .select("id, title, media_type, release_year, genres, poster_url, created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("user_watchlist")
-      .select("*")
-      .eq("user_id", user.id),
+    fetchAllRows<{
+      id: number;
+      title: string | null;
+      media_type: string;
+      release_year: number | null;
+      genres: string | null;
+      poster_url: string | null;
+      created_at: string | null;
+    }>((from, to) =>
+      supabase
+        .from("media")
+        .select(
+          "id, title, media_type, release_year, genres, poster_url, created_at",
+        )
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    ),
+    fetchAllRows((from, to) =>
+      supabase
+        .from("user_watchlist")
+        .select("*")
+        .eq("user_id", user.id)
+        .range(from, to),
+    ),
   ]);
 
   const media = mediaRows || [];
