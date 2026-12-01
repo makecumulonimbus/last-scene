@@ -140,8 +140,8 @@ function UpNextSkeleton() {
   );
 }
 
-async function UpNextSection() {
-  const upNextItems = (await getHomeUpNext(5)) as unknown as Movie[];
+async function UpNextSection({ userId }: { userId: string }) {
+  const upNextItems = (await getHomeUpNext(5, userId)) as unknown as Movie[];
   if (!upNextItems.length) return null;
 
   return (
@@ -161,7 +161,7 @@ async function UpNextSection() {
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
         {upNextItems.map((item, idx) => (
           <div key={item.id} className={idx === 4 ? "hidden lg:block" : ""}>
-            <MediaCard movie={item} showTypeBadge />
+            <MediaCard movie={item} showTypeBadge isAuthenticated />
           </div>
         ))}
       </div>
@@ -203,7 +203,7 @@ export default async function Home() {
                 <span className="hidden sm:inline">Dashboard</span>
               </Link>
             )}
-            <AuthButton />
+            <AuthButton initialEmail={user?.email ?? null} />
           </div>
         </header>
 
@@ -274,7 +274,7 @@ export default async function Home() {
         {/* Up Next (logged in) or Static Feature Highlights (logged out) */}
         {user ? (
           <Suspense fallback={<UpNextSkeleton />}>
-            <UpNextSection />
+            <UpNextSection userId={user.id} />
           </Suspense>
         ) : (
           <section className="animate-slide-up">
@@ -337,7 +337,7 @@ export default async function Home() {
             <span>•</span>
             <span>Personal Media Archive</span>
           </div>
-          <span>Movies · Series · Anime · Manga</span>
+          <span>Developed by nuttapong.y</span>
         </footer>
       </div>
     </div>

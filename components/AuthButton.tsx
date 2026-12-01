@@ -1,17 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/utils/supabase/client";
 import {
-  User,
   LogIn,
   LogOut,
   Key,
   Mail,
   ShieldAlert,
-  CheckCircle2,
   ChevronDown,
+  X,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 const REMEMBER_ME_KEY = "lastscene_remember_me";
@@ -35,19 +36,27 @@ function getFriendlyAuthError(message?: string): string {
   return message || "Unable to sign in. Please try again.";
 }
 
-export default function AuthButton() {
+interface AuthButtonProps {
+  initialEmail?: string | null;
+}
+
+export default function AuthButton({ initialEmail }: AuthButtonProps = {}) {
   const router = useRouter();
-  const [user, setUser] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<{ email?: string } | null>(
+    initialEmail ? { email: initialEmail } : null,
+  );
+  const [loading, setLoading] = useState(initialEmail === undefined);
   const [isOpen, setIsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [isRefreshing, startRefreshTransition] = useTransition();
+  const emailInputRef = useRef<HTMLInputElement>(null);
 
   // Monitor auth state changes and enforce "Remember me"
   useEffect(() => {
@@ -90,9 +99,9 @@ export default function AuthButton() {
     const savedRemember = localStorage.getItem(REMEMBER_ME_KEY);
     setIsOpen(true);
     setAuthError(null);
-    setAuthSuccess(null);
     setEmail(savedEmail);
     setPassword("");
+    setShowPassword(false);
     setRememberMe(savedRemember !== "false");
   };
 
@@ -104,7 +113,6 @@ export default function AuthButton() {
     e.preventDefault();
     setActionLoading(true);
     setAuthError(null);
-    setAuthSuccess(null);
 
     try {
       const { error } = await supabase.auth.signInWithPassword({
@@ -123,11 +131,13 @@ export default function AuthButton() {
         sessionStorage.setItem(SESSION_ACTIVE_KEY, "true");
       }
 
-      setAuthSuccess("Logged in successfully!");
-      router.refresh();
-      setTimeout(() => handleClose(), 1000);
-    } catch (err: any) {
-      setAuthError(getFriendlyAuthError(err?.message));
+      setIsOpen(false);
+      startRefreshTransition(() => {
+        router.refresh();
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : undefined;
+      setAuthError(getFriendlyAuthError(message));
     } finally {
       setActionLoading(false);
     }
@@ -241,28 +251,36 @@ export default function AuthButton() {
               </div>
             )}
 
-            {/* Success Message */}
-            {authSuccess && (
-              <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 p-3.5 rounded-xl text-xs font-semibold mb-4 flex items-start gap-2.5">
-                <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
-                <span>{authSuccess}</span>
-              </div>
-            )}
-
             <form onSubmit={handleAuth} className="space-y-4 relative z-10">
               <div>
                 <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
                   <Mail size={12} className="text-amber-500" />
                   Email Address
                 </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  className="w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white text-sm placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none"
-                />
+                <div className="relative">
+                  <input
+                    ref={emailInputRef}
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full pl-4 pr-10 py-3 rounded-xl border border-white/10 bg-white/5 text-white text-sm placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none"
+                  />
+                  {email && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail("");
+                        emailInputRef.current?.focus();
+                      }}
+                      aria-label="Clear email"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div>
@@ -270,14 +288,24 @@ export default function AuthButton() {
                   <Key size={12} className="text-amber-500" />
                   Password
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white text-sm placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none"
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full pl-4 pr-10 py-3 rounded-xl border border-white/10 bg-white/5 text-white text-sm placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </div>
 
               <label className="flex items-center gap-2.5 cursor-pointer select-none pt-1">
@@ -301,6 +329,13 @@ export default function AuthButton() {
               </button>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Post-login Refresh Loading Overlay */}
+      {isRefreshing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm animate-fade-in">
+          <div className="w-11 h-11 rounded-full border-3 border-amber-500/20 border-t-amber-500 animate-spin" />
         </div>
       )}
     </>

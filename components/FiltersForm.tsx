@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import {
   SlidersHorizontal,
   Filter,
   Eye,
   Search,
   Heart,
+  Loader2,
 } from "lucide-react";
 import SearchInput from "./SearchInput";
 import YearPicker from "./YearPicker";
@@ -19,8 +21,6 @@ interface FiltersFormProps {
   status: string;
   year: string;
   favorite: string;
-  genres: string[];
-  years: number[];
   mediaType: MediaType;
 }
 
@@ -32,14 +32,65 @@ export default function FiltersForm({
   favorite,
   mediaType,
 }: FiltersFormProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [isPending, startTransition] = useTransition();
+
   const isFav = favorite === "true";
+  const filterKey = `${mediaType}|${genre}|${status}|${year}|${favorite}`;
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  const [selectedGenre, setSelectedGenre] = useState(genre);
+  const [selectedStatus, setSelectedStatus] = useState(status);
   const [selectedYear, setSelectedYear] = useState(year);
   const [favoriteOnly, setFavoriteOnly] = useState(isFav);
   const [isOpen, setIsOpen] = useState(
     Boolean(genre || status || year || isFav),
   );
+
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
+    setSelectedGenre(genre);
+    setSelectedStatus(status);
+    setSelectedYear(year);
+    setFavoriteOnly(isFav);
+  }
+
   const activeFiltersCount =
     (genre ? 1 : 0) + (status ? 1 : 0) + (year ? 1 : 0) + (isFav ? 1 : 0);
+
+  const navigateWithParams = (nextParams: URLSearchParams) => {
+    const query = nextParams.toString();
+    const nextUrl = query ? `${pathname}?${query}` : pathname;
+    startTransition(() => {
+      router.push(nextUrl, { scroll: false });
+    });
+  };
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const searchVal = ((formData.get("q") as string) || "").trim();
+
+    const params = new URLSearchParams();
+    if (searchVal) params.set("q", searchVal);
+    if (selectedGenre) params.set("genre", selectedGenre);
+    if (selectedStatus) params.set("status", selectedStatus);
+    if (selectedYear) params.set("year", selectedYear);
+    if (favoriteOnly) params.set("favorite", "true");
+
+    navigateWithParams(params);
+  };
+
+  const handleReset = () => {
+    setSelectedGenre("");
+    setSelectedStatus("");
+    setSelectedYear("");
+    setFavoriteOnly(false);
+
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    navigateWithParams(params);
+  };
 
   const statusOptions =
     mediaType === "movie"
@@ -61,18 +112,9 @@ export default function FiltersForm({
 
   return (
     <form
-      method="GET"
-      action=""
+      onSubmit={handleSubmit}
       className="bg-[#0e0e10]/60 p-4 rounded-2xl border border-white/5 mb-8 transition-all duration-300"
     >
-      {/* Keep active filter values when panel is collapsed so Enter in search preserves them */}
-      {!isOpen && genre && <input type="hidden" name="genre" value={genre} />}
-      {!isOpen && status && (
-        <input type="hidden" name="status" value={status} />
-      )}
-      {!isOpen && year && <input type="hidden" name="year" value={year} />}
-      {!isOpen && isFav && <input type="hidden" name="favorite" value="true" />}
-
       {/* Top Main Bar */}
       <div className="flex gap-2.5 sm:gap-3 items-center">
         <div className="flex-1">
@@ -81,9 +123,14 @@ export default function FiltersForm({
 
         <button
           type="submit"
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs sm:text-sm font-bold transition-all active:scale-95 cursor-pointer shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.2)]"
+          disabled={isPending}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-70 text-black text-xs sm:text-sm font-bold transition-all active:scale-95 cursor-pointer shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.2)]"
         >
-          <Search size={15} strokeWidth={2.5} />
+          {isPending ? (
+            <Loader2 size={15} strokeWidth={2.5} className="animate-spin" />
+          ) : (
+            <Search size={15} strokeWidth={2.5} />
+          )}
           <span className="hidden sm:inline">Search</span>
         </button>
 
@@ -121,7 +168,8 @@ export default function FiltersForm({
               />
               <select
                 name="genre"
-                defaultValue={genre}
+                value={selectedGenre}
+                onChange={(e) => setSelectedGenre(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/10 bg-[#0e0e10] text-white text-xs focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-all outline-none appearance-none cursor-pointer"
               >
                 <option value="">All Genres</option>
@@ -146,7 +194,8 @@ export default function FiltersForm({
               />
               <select
                 name="status"
-                defaultValue={status}
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/10 bg-[#0e0e10] text-white text-xs focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-all outline-none appearance-none cursor-pointer"
               >
                 <option value="">All Status</option>
@@ -180,9 +229,6 @@ export default function FiltersForm({
             <label className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest">
               Favorite
             </label>
-            {favoriteOnly && (
-              <input type="hidden" name="favorite" value="true" />
-            )}
             <button
               type="button"
               onClick={() => setFavoriteOnly((prev) => !prev)}
@@ -202,14 +248,15 @@ export default function FiltersForm({
 
           {/* Action Buttons inside Expanded Panel */}
           <div className="flex items-end justify-end gap-3 sm:col-span-2 lg:col-span-4 mt-2 pt-3 border-t border-white/5">
-            {(activeFiltersCount > 0 || favoriteOnly) && (
+            {(activeFiltersCount > 0 ||
+              selectedGenre ||
+              selectedStatus ||
+              selectedYear ||
+              favoriteOnly) && (
               <button
                 type="button"
-                onClick={() => {
-                  window.location.href =
-                    window.location.pathname +
-                    (q ? `?q=${encodeURIComponent(q)}` : "");
-                }}
+                onClick={handleReset}
+                disabled={isPending}
                 className="px-3 py-2 bg-transparent hover:bg-white/5 text-zinc-400 hover:text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
               >
                 Reset
@@ -218,7 +265,8 @@ export default function FiltersForm({
 
             <button
               type="submit"
-              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold rounded-lg transition-all active:scale-95 cursor-pointer shadow-[0_0_10px_rgba(245,158,11,0.2)]"
+              disabled={isPending}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-70 text-black text-xs font-bold rounded-lg transition-all active:scale-95 cursor-pointer shadow-[0_0_10px_rgba(245,158,11,0.2)]"
             >
               Apply Filters
             </button>

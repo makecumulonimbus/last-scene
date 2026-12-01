@@ -599,7 +599,7 @@ export default function MovieForm({
                 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400"
               >
                 <AlignLeft size={14} className="text-amber-500" />
-                Summary
+                Synopsis
               </label>
               {summary && (
                 <button
@@ -618,7 +618,7 @@ export default function MovieForm({
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white text-sm placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none resize-y leading-relaxed"
-              placeholder="Short synopsis or personal summary..."
+              placeholder="Brief plot synopsis..."
             />
           </div>
 

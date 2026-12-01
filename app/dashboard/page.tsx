@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import {
   ChevronLeft,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import AuthButton from "@/components/AuthButton";
 import { getDashboardStats } from "@/app/actions/mediaActions";
+import { createSupabaseServerClient } from "@/utils/supabase/server";
 import type { MediaType } from "@/types";
 
 export const revalidate = 0;
@@ -63,74 +65,74 @@ const TYPE_META: Record<
   },
 };
 
-export default async function DashboardPage() {
-  const { data: stats, authenticated } = await getDashboardStats();
-
-  if (!authenticated || !stats) {
-    return (
-      <div className="relative min-h-screen bg-[#030303] text-zinc-100 font-sans pb-24 overflow-hidden">
-        <div className="projector-glow" />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <header className="py-8 flex items-center justify-between border-b border-white/5 mb-16">
-            <Link
-              href="/"
-              className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors group"
-            >
-              <ChevronLeft
-                size={16}
-                className="group-hover:-translate-x-0.5 transition-transform"
-              />
-              <Home size={16} />
-              <span className="text-sm font-semibold">Home</span>
-            </Link>
-            <AuthButton />
-          </header>
-
-          <main className="flex items-center justify-center py-12">
-            <div className="w-full max-w-md bg-[#0e0e10]/80 border border-white/10 rounded-3xl p-8 sm:p-10 text-center shadow-[0_0_50px_rgba(0,0,0,0.7)] animate-fade-in">
-              <div className="w-16 h-16 mx-auto mb-6 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shadow-[0_0_25px_rgba(245,158,11,0.15)]">
-                <Lock size={28} />
-              </div>
-              <h1 className="text-2xl font-black text-white tracking-tight uppercase">
-                Dashboard Locked
-              </h1>
-              <p className="text-zinc-400 text-sm mt-2.5">
-                Sign in to view your private vault analytics.
-              </p>
-              <div className="mt-7 flex flex-col items-center gap-4">
-                <AuthButton />
-                <Link
-                  href="/"
-                  className="text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-colors"
-                >
-                  ← Back to Home
-                </Link>
-              </div>
+function DashboardContentSkeleton() {
+  return (
+    <>
+      {/* 4 KPI Cards Skeleton */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div
+            key={i}
+            className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-5 space-y-5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-3 w-20 rounded bg-white/10 animate-pulse" />
+              <div className="w-8 h-8 rounded-lg bg-white/5 animate-pulse" />
             </div>
-          </main>
-        </div>
+            <div className="h-9 w-20 rounded-lg bg-white/10 animate-pulse" />
+          </div>
+        ))}
       </div>
-    );
-  }
+
+      {/* 2 Chart Cards Skeleton */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
+        <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-6 h-64 animate-pulse" />
+        <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-6 h-64 animate-pulse" />
+      </div>
+
+      {/* 3 Chart Cards Skeleton */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div
+            key={i}
+            className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-6 h-64 animate-pulse"
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+async function DashboardContent({ userId }: { userId: string }) {
+  const { data: stats } = await getDashboardStats(userId);
+  if (!stats) return null;
 
   // Build SVG Donut segments for Category Mix
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
-  let accumulatedFraction = 0;
   const donutSegments = stats.byType
     .filter((t) => t.count > 0)
-    .map((t) => {
+    .reduce<
+      {
+        type: MediaType;
+        count: number;
+        color: string;
+        strokeLength: number;
+        strokeOffset: number;
+        nextFraction: number;
+      }[]
+    >((acc, t) => {
+      const prevFraction = acc.length > 0 ? acc[acc.length - 1].nextFraction : 0;
       const fraction = stats.total > 0 ? t.count / stats.total : 0;
-      const strokeLength = fraction * circumference;
-      const strokeOffset = -accumulatedFraction * circumference;
-      accumulatedFraction += fraction;
-      return {
+      acc.push({
         ...t,
         color: TYPE_META[t.type].color,
-        strokeLength,
-        strokeOffset,
-      };
-    });
+        strokeLength: fraction * circumference,
+        strokeOffset: -prevFraction * circumference,
+        nextFraction: prevFraction + fraction,
+      });
+      return acc;
+    }, []);
 
   const maxGenreCount = Math.max(
     1,
@@ -153,66 +155,8 @@ export default async function DashboardPage() {
     stats.total > 0 ? Math.max(0, 100 - completedPct - watchingPct) : 0;
 
   return (
-    <div className="relative min-h-screen bg-[#030303] text-zinc-100 font-sans pb-24 overflow-hidden">
-      <div className="projector-glow" />
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        {/* Header */}
-        <header className="py-6 sm:py-8 border-b border-white/5 mb-8">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4 sm:gap-6">
-              <Link
-                href="/"
-                className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors group shrink-0"
-              >
-                <ChevronLeft
-                  size={16}
-                  className="group-hover:-translate-x-0.5 transition-transform"
-                />
-                <Home size={16} />
-                <span className="text-sm font-semibold">Home</span>
-              </Link>
-
-              <span className="hidden md:block h-4 w-px bg-white/10" />
-
-              <nav
-                aria-label="Collections"
-                className="hidden md:flex items-center gap-1 bg-[#0e0e10]/80 border border-white/5 p-1 rounded-xl"
-              >
-                {(Object.keys(TYPE_META) as MediaType[]).map((type) => {
-                  const meta = TYPE_META[type];
-                  const CatIcon = meta.icon;
-                  return (
-                    <Link
-                      key={type}
-                      href={`/collection/${type}`}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider text-zinc-400 hover:text-white hover:bg-white/5 transition-all"
-                    >
-                      <CatIcon size={14} />
-                      <span>{meta.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
-            </div>
-
-            <AuthButton />
-          </div>
-        </header>
-
-        {/* Title */}
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500">
-            <LayoutDashboard size={20} />
-          </div>
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight uppercase">
-              Vault Dashboard
-            </h1>
-          </div>
-        </div>
-
-        {/* Row 1: 4 Big KPI Cards */}
+    <>
+      {/* Row 1: 4 Big KPI Cards */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6">
           {/* Total */}
           <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-5 flex flex-col justify-between">
@@ -710,6 +654,127 @@ export default async function DashboardPage() {
             )}
           </section>
         )}
+    </>
+  );
+}
+
+export default async function DashboardPage() {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return (
+      <div className="relative min-h-screen bg-[#030303] text-zinc-100 font-sans pb-24 overflow-hidden">
+        <div className="projector-glow" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <header className="py-8 flex items-center justify-between border-b border-white/5 mb-16">
+            <Link
+              href="/"
+              className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors group"
+            >
+              <ChevronLeft
+                size={16}
+                className="group-hover:-translate-x-0.5 transition-transform"
+              />
+              <Home size={16} />
+              <span className="text-sm font-semibold">Home</span>
+            </Link>
+            <AuthButton initialEmail={null} />
+          </header>
+
+          <main className="flex items-center justify-center py-12">
+            <div className="w-full max-w-md bg-[#0e0e10]/80 border border-white/10 rounded-3xl p-8 sm:p-10 text-center shadow-[0_0_50px_rgba(0,0,0,0.7)] animate-fade-in">
+              <div className="w-16 h-16 mx-auto mb-6 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shadow-[0_0_25px_rgba(245,158,11,0.15)]">
+                <Lock size={28} />
+              </div>
+              <h1 className="text-2xl font-black text-white tracking-tight uppercase">
+                Dashboard Locked
+              </h1>
+              <p className="text-zinc-400 text-sm mt-2.5">
+                Sign in to view your private vault analytics.
+              </p>
+              <div className="mt-7 flex flex-col items-center gap-4">
+                <AuthButton initialEmail={null} />
+                <Link
+                  href="/"
+                  className="text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-colors"
+                >
+                  ← Back to Home
+                </Link>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative min-h-screen bg-[#030303] text-zinc-100 font-sans pb-24 overflow-hidden">
+      <div className="projector-glow" />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        {/* Header */}
+        <header className="py-6 sm:py-8 border-b border-white/5 mb-8">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-4 sm:gap-6">
+              <Link
+                href="/"
+                className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors group shrink-0"
+              >
+                <ChevronLeft
+                  size={16}
+                  className="group-hover:-translate-x-0.5 transition-transform"
+                />
+                <Home size={16} />
+                <span className="text-sm font-semibold">Home</span>
+              </Link>
+
+              <span className="hidden md:block h-4 w-px bg-white/10" />
+
+              <nav
+                aria-label="Collections"
+                className="hidden md:flex items-center gap-1 bg-[#0e0e10]/80 border border-white/5 p-1 rounded-xl"
+              >
+                {(Object.keys(TYPE_META) as MediaType[]).map((type) => {
+                  const meta = TYPE_META[type];
+                  const CatIcon = meta.icon;
+                  return (
+                    <Link
+                      key={type}
+                      href={`/collection/${type}`}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider text-zinc-400 hover:text-white hover:bg-white/5 transition-all"
+                    >
+                      <CatIcon size={14} />
+                      <span>{meta.label}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <AuthButton initialEmail={user.email ?? null} />
+          </div>
+        </header>
+
+        {/* Title */}
+        <div className="flex items-center gap-3 mb-8">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500">
+            <LayoutDashboard size={20} />
+          </div>
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight uppercase">
+              Vault Dashboard
+            </h1>
+          </div>
+        </div>
+
+        {/* Dynamic Stats & Charts */}
+        <Suspense fallback={<DashboardContentSkeleton />}>
+          <DashboardContent userId={user.id} />
+        </Suspense>
       </div>
     </div>
   );

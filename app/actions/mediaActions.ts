@@ -177,6 +177,7 @@ export async function addMovie(formData: FormData) {
 
   revalidatePath("/");
   revalidatePath(`/collection/${media_type}`);
+  revalidatePath("/dashboard");
   return { success: true };
 }
 
@@ -301,6 +302,7 @@ export async function updateMovie(id: number, formData: FormData) {
 
   revalidatePath("/");
   revalidatePath(`/collection/${media_type}`);
+  revalidatePath("/dashboard");
   return { success: true };
 }
 
@@ -358,6 +360,7 @@ export async function deleteMovie(id: number) {
   if (movie?.media_type) {
     revalidatePath(`/collection/${movie.media_type}`);
   }
+  revalidatePath("/dashboard");
   return { success: true };
 }
 
@@ -396,6 +399,7 @@ export async function getFilteredCollection(params: {
   favorite?: string;
   page?: number;
   limit?: number;
+  userId?: string;
 }) {
   const {
     type,
@@ -406,18 +410,23 @@ export async function getFilteredCollection(params: {
     favorite = "",
     page = 1,
     limit = 12,
+    userId: providedUserId,
   } = params;
   const fromOffset = (page - 1) * limit;
   const toOffset = fromOffset + limit - 1;
 
   const supabase = await createSupabaseServerClient();
 
-  // Require authenticated user to view private vault
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let userId = providedUserId;
+  if (!userId) {
+    // Require authenticated user to view private vault
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    userId = user?.id;
+  }
 
-  if (!user) {
+  if (!userId) {
     return { data: [], count: 0, totalPages: 0, error: null };
   }
 
@@ -430,7 +439,7 @@ export async function getFilteredCollection(params: {
       let wlQuery = supabase
         .from("user_watchlist")
         .select("media_id")
-        .eq("user_id", user.id);
+        .eq("user_id", userId);
 
       if (status) {
         if (status === "unwatched") {
@@ -461,7 +470,7 @@ export async function getFilteredCollection(params: {
   let query = supabase
     .from("media")
     .select("*", { count: "exact" })
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("media_type", type);
 
   // Substring search (matches anywhere in title, supports multi-word partial search)
@@ -501,12 +510,12 @@ export async function getFilteredCollection(params: {
 
   // Merge user_watchlist entries if user is authenticated
   const watchlistByMediaId = new Map<number, Record<string, unknown>>();
-  if (user && data && data.length > 0) {
+  if (userId && data && data.length > 0) {
     const mediaIds = data.map((item) => item.id);
     const { data: watchlistRows, error: watchlistError } = await supabase
       .from("user_watchlist")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .in("media_id", mediaIds);
 
     if (watchlistError) {
@@ -619,14 +628,18 @@ export async function getUniqueYears(type: MediaType): Promise<number[]> {
   return Array.from(yearSet).sort((a, b) => b - a);
 }
 
-export async function getHomeUpNext(limit: number = 5) {
+export async function getHomeUpNext(limit: number = 5, providedUserId?: string) {
   const supabase = await createSupabaseServerClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let userId = providedUserId;
+  if (!userId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    userId = user?.id;
+  }
 
-  if (!user) {
+  if (!userId) {
     return [];
   }
 
@@ -636,7 +649,7 @@ export async function getHomeUpNext(limit: number = 5) {
         supabase
           .from("media")
           .select("*")
-          .eq("user_id", user.id)
+          .eq("user_id", userId)
           .order("created_at", { ascending: false })
           .range(from, to),
       ),
@@ -644,7 +657,7 @@ export async function getHomeUpNext(limit: number = 5) {
         supabase
           .from("user_watchlist")
           .select("*")
-          .eq("user_id", user.id)
+          .eq("user_id", userId)
           .range(from, to),
       ),
     ]);
@@ -765,17 +778,21 @@ export type DashboardStats = {
   }[];
 };
 
-export async function getDashboardStats(): Promise<{
+export async function getDashboardStats(providedUserId?: string): Promise<{
   data: DashboardStats | null;
   authenticated: boolean;
 }> {
   const supabase = await createSupabaseServerClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let userId = providedUserId;
+  if (!userId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    userId = user?.id;
+  }
 
-  if (!user) {
+  if (!userId) {
     return { data: null, authenticated: false };
   }
 
@@ -794,7 +811,7 @@ export async function getDashboardStats(): Promise<{
         .select(
           "id, title, media_type, release_year, genres, poster_url, created_at",
         )
-        .eq("user_id", user.id)
+        .eq("user_id", userId)
         .order("created_at", { ascending: false })
         .range(from, to),
     ),
@@ -802,7 +819,7 @@ export async function getDashboardStats(): Promise<{
       supabase
         .from("user_watchlist")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", userId)
         .range(from, to),
     ),
   ]);

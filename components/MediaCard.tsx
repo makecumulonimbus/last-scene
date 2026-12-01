@@ -27,36 +27,41 @@ const iconMap = {
 export default function MovieCard({
   movie,
   showTypeBadge = false,
+  isAuthenticated,
 }: {
   movie: Movie;
   showTypeBadge?: boolean;
+  isAuthenticated?: boolean;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
-  const [user, setUser] = useState<any>(null);
+  const [clientAuthed, setClientAuthed] = useState<boolean>(
+    Boolean(isAuthenticated),
+  );
+  const canEdit = isAuthenticated ?? clientAuthed;
 
   useEffect(() => {
+    if (isAuthenticated !== undefined) return;
+
     const checkUser = async () => {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
+      setClientAuthed(Boolean(session?.user));
     };
     checkUser();
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
+      setClientAuthed(Boolean(session?.user));
     });
 
     return () => {
       subscription.unsubscribe();
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -127,36 +132,63 @@ export default function MovieCard({
         )
       : null;
 
+  const normalizedStatus = (movie.status || "unwatched").toLowerCase();
+  const isCompleted =
+    normalizedStatus === "completed" || normalizedStatus === "complete";
+  const isWatching = normalizedStatus === "watching";
+  const isOnHold = normalizedStatus === "on_hold";
+  const isDropped = normalizedStatus === "dropped";
+
   const statusConfig: Record<string, { label: string; className: string }> = {
     watching: {
       label: movie.media_type === "manga" ? "Reading" : "Watching",
-      className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+      className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35",
     },
     completed: {
       label: movie.media_type === "movie" ? "Watched" : "Completed",
-      className: "bg-sky-500/10 text-sky-400 border-sky-500/20",
+      className: "bg-sky-500/15 text-sky-300 border-sky-500/35",
     },
     complete: {
       label: movie.media_type === "movie" ? "Watched" : "Completed",
-      className: "bg-sky-500/10 text-sky-400 border-sky-500/20",
+      className: "bg-sky-500/15 text-sky-300 border-sky-500/35",
     },
     on_hold: {
       label: "On Hold",
-      className: "bg-orange-500/10 text-orange-400 border-orange-500/20",
+      className: "bg-orange-500/15 text-orange-300 border-orange-500/35",
     },
     dropped: {
       label: "Dropped",
-      className: "bg-rose-500/10 text-rose-400 border-rose-500/20",
+      className: "bg-rose-500/15 text-rose-300 border-rose-500/35",
     },
     unwatched: {
       label: movie.media_type === "manga" ? "Unread" : "Unwatched",
-      className: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20",
+      className: "bg-zinc-900/80 text-zinc-500 border-white/10",
     },
     plan_to_watch: {
       label: movie.media_type === "manga" ? "Unread" : "Unwatched",
-      className: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20",
+      className: "bg-zinc-900/80 text-zinc-500 border-white/10",
     },
   };
+
+  const cardBorderClass = isCompleted
+    ? "border-sky-500/20"
+    : isWatching
+      ? "border-emerald-500/25"
+      : isOnHold
+        ? "border-orange-500/20"
+        : isDropped
+          ? "border-rose-500/20"
+          : "border-white/5";
+
+  const bottomBarClass = isCompleted
+    ? "bg-gradient-to-r from-sky-500/70 via-sky-400 to-sky-500/70"
+    : isWatching
+      ? "bg-gradient-to-r from-emerald-500/70 via-emerald-400 to-emerald-500/70"
+      : isOnHold
+        ? "bg-gradient-to-r from-orange-500/60 via-orange-400 to-orange-500/60"
+        : isDropped
+          ? "bg-gradient-to-r from-rose-500/60 via-rose-400 to-rose-500/60"
+          : "bg-white/[0.04]";
 
   const statusInfo = movie.status
     ? statusConfig[movie.status.toLowerCase()] || {
@@ -304,7 +336,7 @@ export default function MovieCard({
                   )}
                 </div>
 
-                {user && (
+                {canEdit && (
                   <div className="mt-6 pt-4 border-t border-white/5 flex justify-end gap-2">
                     <button
                       onClick={() => {
@@ -404,7 +436,7 @@ export default function MovieCard({
 
       <div
         onClick={() => setShowDetail(true)}
-        className="group relative flex flex-col h-full rounded-2xl overflow-hidden border border-white/5 bg-[#0e0e10]/80 gold-glow-hover transition-all duration-300 cursor-pointer"
+        className={`group relative flex flex-col h-full rounded-2xl overflow-hidden border ${cardBorderClass} bg-[#0e0e10]/80 gold-glow-hover transition-all duration-300 cursor-pointer`}
       >
         {/* Poster Area */}
         <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-950">
@@ -426,6 +458,8 @@ export default function MovieCard({
             <img
               src={movie.poster_url}
               alt={`${movie.title} poster`}
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
@@ -448,7 +482,7 @@ export default function MovieCard({
           {/* Hover Overlay containing Actions */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-between p-4 z-10">
             {/* Top action buttons */}
-            {user && (
+            {canEdit && (
               <div className="flex justify-end gap-2 self-end">
                 <button
                   onClick={(e) => {
@@ -540,6 +574,9 @@ export default function MovieCard({
             </div>
           )}
         </div>
+
+        {/* Bottom Status Accent Bar */}
+        <div className={`h-[3px] w-full shrink-0 ${bottomBarClass}`} />
       </div>
     </>
   );

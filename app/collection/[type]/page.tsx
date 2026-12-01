@@ -1,12 +1,9 @@
+import { Suspense, cache } from "react";
 import MovieList from "@/components/MediaList";
 import AddMovieButton from "@/components/AddMovieButton";
 import AuthButton from "@/components/AuthButton";
 import FiltersForm from "@/components/FiltersForm";
-import {
-  getFilteredCollection,
-  getUniqueGenres,
-  getUniqueYears,
-} from "@/app/actions/mediaActions";
+import { getFilteredCollection } from "@/app/actions/mediaActions";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { MediaType } from "@/types";
 import {
@@ -25,6 +22,185 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 
 export const revalidate = 0; // Dynamic rendering
+
+const fetchCollectionCached = cache(
+  (
+    type: MediaType,
+    search: string,
+    genre: string,
+    status: string,
+    year: string,
+    favorite: string,
+    page: number,
+    limit: number,
+    userId: string,
+  ) =>
+    getFilteredCollection({
+      type,
+      search,
+      genre,
+      status,
+      year,
+      favorite,
+      page,
+      limit,
+      userId,
+    }),
+);
+
+interface CollectionQueryProps {
+  mediaType: MediaType;
+  q: string;
+  genre: string;
+  status: string;
+  year: string;
+  favorite: string;
+  page: number;
+  limit: number;
+  userId: string;
+}
+
+function CollectionGridSkeleton({ count = 10 }: { count?: number }) {
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className="rounded-2xl overflow-hidden border border-white/5 bg-[#0e0e10]/80"
+        >
+          <div className="aspect-[2/3] w-full bg-white/[0.06] animate-pulse" />
+          <div className="p-4 space-y-2.5">
+            <div className="h-4 w-4/5 rounded bg-white/10 animate-pulse" />
+            <div className="h-3 w-1/2 rounded bg-white/5 animate-pulse" />
+            <div className="pt-3 border-t border-white/5 flex gap-2">
+              <div className="h-5 w-10 rounded bg-white/5 animate-pulse" />
+              <div className="h-5 w-16 rounded bg-white/5 animate-pulse" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+async function CollectionCount({
+  mediaType,
+  q,
+  genre,
+  status,
+  year,
+  favorite,
+  page,
+  limit,
+  userId,
+}: CollectionQueryProps) {
+  const { count } = await fetchCollectionCached(
+    mediaType,
+    q,
+    genre,
+    status,
+    year,
+    favorite,
+    page,
+    limit,
+    userId,
+  );
+  return <span className="text-amber-500 font-bold">{count}</span>;
+}
+
+async function CollectionResults({
+  mediaType,
+  q,
+  genre,
+  status,
+  year,
+  favorite,
+  page,
+  limit,
+  userId,
+}: CollectionQueryProps) {
+  const {
+    data: movies,
+    totalPages,
+    error,
+  } = await fetchCollectionCached(
+    mediaType,
+    q,
+    genre,
+    status,
+    year,
+    favorite,
+    page,
+    limit,
+    userId,
+  );
+
+  const getPageUrl = (targetPage: number) => {
+    const paramsObj = new URLSearchParams();
+    if (q) paramsObj.set("q", q);
+    if (genre) paramsObj.set("genre", genre);
+    if (status) paramsObj.set("status", status);
+    if (year) paramsObj.set("year", year);
+    if (favorite) paramsObj.set("favorite", favorite);
+    paramsObj.set("page", targetPage.toString());
+    return `/collection/${mediaType}?${paramsObj.toString()}`;
+  };
+
+  return (
+    <>
+      {error ? (
+        <div className="text-center text-red-400 p-8 border border-red-500/20 bg-red-950/10 rounded-2xl">
+          Error loading collection: {error.message}
+        </div>
+      ) : (
+        <MovieList
+          items={movies || []}
+          type={mediaType}
+          emptyMessage={`No ${mediaType} found matching your criteria.`}
+          isAuthenticated
+        />
+      )}
+
+      {/* Pagination Controls */}
+      {totalPages > 1 && (
+        <div className="mt-16 flex items-center justify-between border-t border-white/5 pt-6">
+          <span className="text-xs text-zinc-500">
+            Page <span className="text-zinc-300 font-bold">{page}</span> of{" "}
+            <span className="text-zinc-300 font-bold">{totalPages}</span>
+          </span>
+
+          <div className="flex gap-2">
+            <Link
+              href={page > 1 ? getPageUrl(page - 1) : "#"}
+              className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
+                page > 1
+                  ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
+                  : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
+              }`}
+              aria-disabled={page <= 1}
+            >
+              <ChevronLeft size={16} />
+              <span>Prev</span>
+            </Link>
+
+            <Link
+              href={page < totalPages ? getPageUrl(page + 1) : "#"}
+              className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
+                page < totalPages
+                  ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
+                  : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
+              }`}
+              aria-disabled={page >= totalPages}
+            >
+              <span>Next</span>
+              <ChevronRight size={16} />
+            </Link>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 
 interface CollectionPageProps {
   params: Promise<{ type: string }>;
@@ -174,36 +350,26 @@ export default async function CollectionPage({
   const isTablet = /ipad|tablet/i.test(userAgent);
   const limit = isMobile ? (isTablet ? 8 : 4) : 15;
 
-  const [
-    { data: movies, totalPages, count, error },
-    genres,
-    years,
-  ] = await Promise.all([
-    getFilteredCollection({
-      type: mediaType,
-      search: q,
-      genre,
-      status,
-      year,
-      favorite,
-      page,
-      limit,
-    }),
-    getUniqueGenres(mediaType),
-    getUniqueYears(mediaType),
-  ]);
-
-  // Build Pagination URLs
-  const getPageUrl = (targetPage: number) => {
-    const paramsObj = new URLSearchParams();
-    if (q) paramsObj.set("q", q);
-    if (genre) paramsObj.set("genre", genre);
-    if (status) paramsObj.set("status", status);
-    if (year) paramsObj.set("year", year);
-    if (favorite) paramsObj.set("favorite", favorite);
-    paramsObj.set("page", targetPage.toString());
-    return `/collection/${mediaType}?${paramsObj.toString()}`;
+  const queryProps: CollectionQueryProps = {
+    mediaType,
+    q,
+    genre,
+    status,
+    year,
+    favorite,
+    page,
+    limit,
+    userId: user.id,
   };
+  const suspenseKey = JSON.stringify({
+    mediaType,
+    q,
+    genre,
+    status,
+    year,
+    favorite,
+    page,
+  });
 
   return (
     <div className="relative min-h-screen bg-[#030303] text-zinc-100 font-sans pb-24 overflow-hidden">
@@ -264,7 +430,7 @@ export default async function CollectionPage({
                 <LayoutDashboard size={14} />
                 <span className="hidden sm:inline">Dashboard</span>
               </Link>
-              <AuthButton />
+              <AuthButton initialEmail={user.email ?? null} />
             </div>
           </div>
 
@@ -302,10 +468,18 @@ export default async function CollectionPage({
             </h1>
             <p className="text-zinc-400 text-sm mt-2">
               {categoryMeta.desc} Total archived:{" "}
-              <span className="text-amber-500 font-bold">{count}</span> items.
+              <Suspense
+                key={`count-${suspenseKey}`}
+                fallback={
+                  <span className="inline-block h-4 w-7 rounded bg-white/10 animate-pulse align-middle" />
+                }
+              >
+                <CollectionCount {...queryProps} />
+              </Suspense>{" "}
+              items.
             </p>
           </div>
-          <AddMovieButton defaultType={mediaType} />
+          <AddMovieButton defaultType={mediaType} isAuthenticated />
         </div>
 
         {/* Filters Form */}
@@ -315,62 +489,17 @@ export default async function CollectionPage({
           status={status}
           year={year}
           favorite={favorite}
-          genres={genres}
-          years={years}
           mediaType={mediaType}
         />
 
         {/* Movie Grid */}
         <main>
-          {error ? (
-            <div className="text-center text-red-400 p-8 border border-red-500/20 bg-red-950/10 rounded-2xl">
-              Error loading collection: {error.message}
-            </div>
-          ) : (
-            <MovieList
-              items={movies || []}
-              type={mediaType}
-              emptyMessage={`No ${mediaType} found matching your criteria.`}
-            />
-          )}
-
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="mt-16 flex items-center justify-between border-t border-white/5 pt-6">
-              <span className="text-xs text-zinc-500">
-                Page <span className="text-zinc-300 font-bold">{page}</span> of{" "}
-                <span className="text-zinc-300 font-bold">{totalPages}</span>
-              </span>
-
-              <div className="flex gap-2">
-                <Link
-                  href={page > 1 ? getPageUrl(page - 1) : "#"}
-                  className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
-                    page > 1
-                      ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
-                      : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
-                  }`}
-                  aria-disabled={page <= 1}
-                >
-                  <ChevronLeft size={16} />
-                  <span>Prev</span>
-                </Link>
-
-                <Link
-                  href={page < totalPages ? getPageUrl(page + 1) : "#"}
-                  className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
-                    page < totalPages
-                      ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
-                      : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
-                  }`}
-                  aria-disabled={page >= totalPages}
-                >
-                  <span>Next</span>
-                  <ChevronRight size={16} />
-                </Link>
-              </div>
-            </div>
-          )}
+          <Suspense
+            key={suspenseKey}
+            fallback={<CollectionGridSkeleton count={Math.min(limit, 10)} />}
+          >
+            <CollectionResults {...queryProps} />
+          </Suspense>
         </main>
       </div>
     </div>

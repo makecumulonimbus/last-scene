@@ -8,14 +8,16 @@ import { supabase } from "@/utils/supabase/client";
 
 type AddMovieButtonProps = {
   defaultType?: MediaType;
+  isAuthenticated?: boolean;
 };
 
 export default function AddMovieButton({
   defaultType = "movie",
+  isAuthenticated = false,
 }: AddMovieButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [user, setUser] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<any>(isAuthenticated ? true : null);
+  const [loading, setLoading] = useState(!isAuthenticated);
 
   useEffect(() => {
     const checkUser = async () => {
