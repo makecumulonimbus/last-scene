@@ -82,3 +82,12 @@ body {
   pointer-events: none;
   z-index: 0;
 }
+
+@keyframes splash-scan {
+  0% {
+    top: -10%;
+  }
+  100% {
+    top: 110%;
+  }
+}
