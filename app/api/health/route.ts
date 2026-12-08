@@ -19,22 +19,26 @@ export async function GET() {
       auth: { persistSession: false },
     });
 
-    // Lightweight HEAD query to keep Supabase project active without returning any data
+    // Lightweight GET query to register real Postgres activity and keep Supabase active
     const { error } = await supabase
       .from("media")
-      .select("id", { head: true, count: "exact" });
+      .select("id")
+      .limit(1);
 
     if (error) {
       return NextResponse.json(
         { ok: false, error: error.message },
-        { status: 500 },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
       );
     }
 
-    return NextResponse.json({
-      ok: true,
-      timestamp: new Date().toISOString(),
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        timestamp: new Date().toISOString(),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
