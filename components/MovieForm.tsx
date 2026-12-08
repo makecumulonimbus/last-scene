@@ -376,20 +376,20 @@ export default function MovieForm({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+            <div className="min-w-0">
               <label
                 htmlFor="status"
-                className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2"
+                className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5 sm:mb-2"
               >
-                <Eye size={14} className="text-amber-500" /> Status
+                <Eye size={14} className="text-amber-500 shrink-0" /> Status
               </label>
               <select
                 id="status"
                 name="status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-white/10 bg-[#141417] text-white placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none appearance-none cursor-pointer"
+                className="w-full px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border border-white/10 bg-[#141417] text-white text-xs sm:text-sm placeholder-white/20 focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 transition-all outline-none appearance-none cursor-pointer truncate"
               >
                 {statusOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -399,24 +399,33 @@ export default function MovieForm({
               </select>
             </div>
 
-            <div>
-              <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">
-                <Heart size={14} className="text-rose-500" /> Favorite
+            <div className="min-w-0">
+              <span className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5 sm:mb-2">
+                <Heart size={14} className="text-rose-500 shrink-0" /> Favorite
               </span>
               <button
                 type="button"
                 onClick={() => setIsFavorite((prev) => !prev)}
-                className={`w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold transition-all cursor-pointer active:scale-95 ${
+                className={`w-full flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border text-xs sm:text-sm font-semibold transition-all cursor-pointer active:scale-95 ${
                   isFavorite
                     ? "bg-rose-500/15 border-rose-500/50 text-rose-300 shadow-[0_0_16px_rgba(244,63,94,0.18)]"
                     : "bg-[#141417] border-white/10 text-zinc-400 hover:border-white/20 hover:text-zinc-200"
                 }`}
               >
                 <Heart
-                  size={15}
-                  className={isFavorite ? "fill-rose-500 text-rose-500" : ""}
+                  size={14}
+                  className={`shrink-0 sm:w-[15px] sm:h-[15px] ${isFavorite ? "fill-rose-500 text-rose-500" : ""}`}
                 />
-                <span>{isFavorite ? "Favorited" : "Add to Favorites"}</span>
+                <span className="truncate">
+                  {isFavorite ? (
+                    "Favorited"
+                  ) : (
+                    <>
+                      <span className="sm:hidden">Favorite</span>
+                      <span className="hidden sm:inline">Add to Favorites</span>
+                    </>
+                  )}
+                </span>
               </button>
             </div>
           </div>
@@ -436,14 +445,14 @@ export default function MovieForm({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+            <div className="min-w-0">
               <label
                 htmlFor="release_year"
-                className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2"
+                className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5 sm:mb-2"
               >
-                <Calendar size={14} className="text-amber-500" />
-                Release Year
+                <Calendar size={14} className="text-amber-500 shrink-0" />
+                <span className="truncate">Release Year</span>
               </label>
               <YearPicker
                 id="release_year"
@@ -453,15 +462,16 @@ export default function MovieForm({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="user_rating"
-                className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2"
+                className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5 sm:mb-2"
               >
-                <span className="flex items-center gap-2">
-                  <Star size={14} className="text-amber-500" /> My Rating
+                <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <Star size={14} className="text-amber-500 shrink-0" />
+                  <span className="truncate">My Rating</span>
                 </span>
-                <span className="text-[10px] font-medium normal-case tracking-normal text-zinc-500">
+                <span className="hidden sm:inline text-[10px] font-medium normal-case tracking-normal text-zinc-500 shrink-0">
                   Auto → {mediaType === "movie" ? "Watched" : "Completed"}
                 </span>
               </label>

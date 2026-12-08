@@ -203,9 +203,6 @@ export default function MovieCard({
         .map((g) => g.trim())
         .filter(Boolean)
     : [];
-  const visibleGenres =
-    genreList.length > 3 ? genreList.slice(0, 2) : genreList;
-  const extraGenresCount = genreList.length > 3 ? genreList.length - 2 : 0;
 
   return (
     <>
@@ -435,7 +432,11 @@ export default function MovieCard({
       )}
 
       <div
-        onClick={() => setShowDetail(true)}
+        onClick={() => {
+          const selection = window.getSelection();
+          if (selection && selection.toString().trim().length > 0) return;
+          setShowDetail(true);
+        }}
         className={`group relative flex flex-col h-full rounded-2xl overflow-hidden border ${cardBorderClass} bg-[#0e0e10]/80 gold-glow-hover transition-all duration-300 cursor-pointer`}
       >
         {/* Poster Area */}
@@ -522,33 +523,40 @@ export default function MovieCard({
         {/* Details Area */}
         <div className="p-4 flex flex-col flex-1 bg-gradient-to-b from-transparent to-black/40">
           <h3
-            className="text-base font-bold text-white tracking-tight group-hover:text-amber-400 transition-colors leading-snug break-words"
+            className="text-base font-bold text-white tracking-tight group-hover:text-amber-400 transition-colors leading-snug break-words cursor-text select-text w-fit"
             title={movie.title || ""}
           >
             {movie.title}
           </h3>
 
-          {(movie.release_year || visibleGenres.length > 0) && (
-            <p className="text-xs text-zinc-400 mt-1.5 line-clamp-1">
+          {(movie.release_year || genreList.length > 0) && (
+            <div className="mt-1.5 mb-2.5 flex flex-wrap items-center gap-1">
               {movie.release_year && (
-                <span className="font-semibold text-zinc-300 bg-white/5 px-1.5 py-0.5 rounded border border-white/5">
+                <span className="text-[10px] sm:text-[11px] font-semibold text-zinc-300 bg-white/5 px-1.5 py-0.5 rounded border border-white/5 leading-tight">
                   {movie.release_year}
                 </span>
               )}
-              {movie.release_year && visibleGenres.length > 0 && (
-                <span className="mx-2 text-zinc-600">•</span>
-              )}
-              {visibleGenres.length > 0 && (
-                <span>
-                  {visibleGenres.join(", ")}
-                  {extraGenresCount > 0 && (
-                    <span className="ml-1 text-[10px] font-semibold text-amber-400/80">
-                      +{extraGenresCount}
-                    </span>
-                  )}
+              {genreList[0] && (
+                <span className="text-[10px] font-medium text-zinc-300 bg-white/[0.04] px-1.5 py-0.5 rounded-md border border-white/[0.07] leading-tight">
+                  {genreList[0]}
                 </span>
               )}
-            </p>
+              {genreList[1] && (
+                <span className="hidden sm:inline-block text-[10px] font-medium text-zinc-300 bg-white/[0.04] px-1.5 py-0.5 rounded-md border border-white/[0.07] leading-tight">
+                  {genreList[1]}
+                </span>
+              )}
+              {genreList.length > 1 && (
+                <span className="sm:hidden text-[10px] font-semibold text-amber-400/90 bg-amber-500/10 px-1.5 py-0.5 rounded-md border border-amber-500/20 leading-tight">
+                  +{genreList.length - 1}
+                </span>
+              )}
+              {genreList.length > 2 && (
+                <span className="hidden sm:inline-block text-[10px] font-semibold text-amber-400/90 bg-amber-500/10 px-1.5 py-0.5 rounded-md border border-amber-500/20 leading-tight">
+                  +{genreList.length - 2}
+                </span>
+              )}
+            </div>
           )}
 
           {/* Watchlist & Progress Section */}

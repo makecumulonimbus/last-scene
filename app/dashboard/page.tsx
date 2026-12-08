@@ -157,82 +157,82 @@ async function DashboardContent({ userId }: { userId: string }) {
   return (
     <>
       {/* Row 1: 4 Big KPI Cards */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6">
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-6">
           {/* Total */}
-          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">
+          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-zinc-500">
                 Total Vault
               </span>
-              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                <Film size={16} />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                <Film size={15} className="sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="text-4xl font-black text-white tabular-nums">
+            <div className="mt-3 sm:mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl sm:text-4xl font-black text-white tabular-nums">
                 {stats.total}
               </span>
-              <span className="text-xs font-semibold text-zinc-500">
+              <span className="text-[11px] sm:text-xs font-semibold text-zinc-500">
                 titles
               </span>
             </div>
           </div>
 
           {/* Completed */}
-          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">
+          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-zinc-500">
                 Completed
               </span>
-              <div className="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
-                <CheckCircle2 size={16} />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+                <CheckCircle2 size={15} className="sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="mt-4 flex items-baseline gap-2.5">
-              <span className="text-4xl font-black text-white tabular-nums">
+            <div className="mt-3 sm:mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl sm:text-4xl font-black text-white tabular-nums">
                 {stats.completed}
               </span>
-              <span className="text-xs font-extrabold text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded-full">
+              <span className="text-[11px] sm:text-xs font-extrabold text-sky-400 bg-sky-500/10 border border-sky-500/20 px-1.5 sm:px-2 py-0.5 rounded-full">
                 {stats.completionRate}%
               </span>
             </div>
           </div>
 
           {/* Avg Rating */}
-          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">
+          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-zinc-500">
                 Avg Rating
               </span>
-              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                <Star size={16} className="fill-amber-400" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                <Star size={15} className="fill-amber-400 sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="text-4xl font-black text-amber-400 tabular-nums">
+            <div className="mt-3 sm:mt-4 flex flex-wrap items-baseline gap-x-1.5 sm:gap-x-2 gap-y-1">
+              <span className="text-2xl sm:text-4xl font-black text-amber-400 tabular-nums">
                 {stats.avgRating !== null ? stats.avgRating : "—"}
               </span>
-              <span className="text-xs font-semibold text-zinc-500">
+              <span className="text-[11px] sm:text-xs font-semibold text-zinc-500">
                 {stats.ratedCount > 0 ? `/ 10 (${stats.ratedCount})` : "no ratings"}
               </span>
             </div>
           </div>
 
           {/* Favorites */}
-          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">
+          <div className="bg-[#0e0e10]/80 border border-white/5 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-zinc-500">
                 Favorites
               </span>
-              <div className="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
-                <Heart size={16} className="fill-rose-500 text-rose-500" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+                <Heart size={15} className="fill-rose-500 text-rose-500 sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="text-4xl font-black text-white tabular-nums">
+            <div className="mt-3 sm:mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl sm:text-4xl font-black text-white tabular-nums">
                 {stats.favorites}
               </span>
-              <span className="text-xs font-semibold text-rose-400/80">
+              <span className="text-[11px] sm:text-xs font-semibold text-rose-400/80">
                 starred
               </span>
             </div>

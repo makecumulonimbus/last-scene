@@ -3,12 +3,12 @@ import MovieList from "@/components/MediaList";
 import AddMovieButton from "@/components/AddMovieButton";
 import AuthButton from "@/components/AuthButton";
 import FiltersForm from "@/components/FiltersForm";
+import Pagination from "@/components/Pagination";
 import { getFilteredCollection } from "@/app/actions/mediaActions";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { MediaType } from "@/types";
 import {
   ChevronLeft,
-  ChevronRight,
   Home,
   Clapperboard,
   Tv,
@@ -135,17 +135,6 @@ async function CollectionResults({
     userId,
   );
 
-  const getPageUrl = (targetPage: number) => {
-    const paramsObj = new URLSearchParams();
-    if (q) paramsObj.set("q", q);
-    if (genre) paramsObj.set("genre", genre);
-    if (status) paramsObj.set("status", status);
-    if (year) paramsObj.set("year", year);
-    if (favorite) paramsObj.set("favorite", favorite);
-    paramsObj.set("page", targetPage.toString());
-    return `/collection/${mediaType}?${paramsObj.toString()}`;
-  };
-
   return (
     <>
       {error ? (
@@ -162,42 +151,12 @@ async function CollectionResults({
       )}
 
       {/* Pagination Controls */}
-      {totalPages > 1 && (
-        <div className="mt-16 flex items-center justify-between border-t border-white/5 pt-6">
-          <span className="text-xs text-zinc-500">
-            Page <span className="text-zinc-300 font-bold">{page}</span> of{" "}
-            <span className="text-zinc-300 font-bold">{totalPages}</span>
-          </span>
-
-          <div className="flex gap-2">
-            <Link
-              href={page > 1 ? getPageUrl(page - 1) : "#"}
-              className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
-                page > 1
-                  ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
-                  : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
-              }`}
-              aria-disabled={page <= 1}
-            >
-              <ChevronLeft size={16} />
-              <span>Prev</span>
-            </Link>
-
-            <Link
-              href={page < totalPages ? getPageUrl(page + 1) : "#"}
-              className={`flex items-center gap-1 px-4 py-2 rounded-xl border text-sm font-semibold transition-all ${
-                page < totalPages
-                  ? "border-white/10 bg-white/5 hover:bg-white/10 text-white"
-                  : "border-white/5 text-zinc-600 cursor-not-allowed pointer-events-none"
-              }`}
-              aria-disabled={page >= totalPages}
-            >
-              <span>Next</span>
-              <ChevronRight size={16} />
-            </Link>
-          </div>
-        </div>
-      )}
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        basePath={`/collection/${mediaType}`}
+        queryParams={{ q, genre, status, year, favorite }}
+      />
     </>
   );
 }
@@ -233,7 +192,7 @@ export default async function CollectionPage({
   const status = resolvedSearchParams.status || "";
   const year = resolvedSearchParams.year || "";
   const favorite = resolvedSearchParams.favorite || "";
-  const page = parseInt(resolvedSearchParams.page || "1", 10);
+  const page = Math.max(1, parseInt(resolvedSearchParams.page || "1", 10) || 1);
 
   // Check authentication before querying any private vault data
   const supabase = await createSupabaseServerClient();
@@ -348,7 +307,7 @@ export default async function CollectionPage({
   const userAgent = headersList.get("user-agent") || "";
   const isMobile = /mobile|android|iphone|phone/i.test(userAgent);
   const isTablet = /ipad|tablet/i.test(userAgent);
-  const limit = isMobile ? (isTablet ? 8 : 4) : 15;
+  const limit = isMobile ? (isTablet ? 12 : 8) : 15;
 
   const queryProps: CollectionQueryProps = {
     mediaType,
@@ -461,12 +420,12 @@ export default async function CollectionPage({
         </header>
 
         {/* Hero Section */}
-        <div className="mb-8 flex justify-between">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight uppercase">
+        <div className="mb-6 sm:mb-8 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight uppercase">
               {categoryMeta.title}
             </h1>
-            <p className="text-zinc-400 text-sm mt-2">
+            <p className="text-zinc-400 text-xs sm:text-sm mt-1.5 sm:mt-2">
               {categoryMeta.desc} Total archived:{" "}
               <Suspense
                 key={`count-${suspenseKey}`}

@@ -76,17 +76,17 @@ export default function RatingPicker({
         type="button"
         id={id}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-white/10 bg-[#141417] hover:border-white/20 text-sm transition-all outline-none focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 cursor-pointer"
+        className="w-full flex items-center justify-between gap-1 px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border border-white/10 bg-[#141417] hover:border-white/20 text-xs sm:text-sm transition-all outline-none focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 cursor-pointer"
       >
         {stringValue ? (
-          <span className="flex items-center gap-1.5 text-amber-400 font-bold">
-            <Star size={14} className="fill-amber-400 text-amber-400" />
-            <span>{stringValue} / 10</span>
+          <span className="flex items-center gap-1.5 text-amber-400 font-bold min-w-0 truncate">
+            <Star size={14} className="fill-amber-400 text-amber-400 shrink-0" />
+            <span className="truncate">{stringValue} / 10</span>
           </span>
         ) : (
-          <span className="text-white/30">Select rating</span>
+          <span className="text-white/30 truncate">Select rating</span>
         )}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           {stringValue && (
             <span
               role="button"
@@ -102,8 +102,8 @@ export default function RatingPicker({
             </span>
           )}
           <ChevronDown
-            size={15}
-            className={`text-zinc-400 transition-transform duration-200 ${
+            size={14}
+            className={`text-zinc-400 transition-transform duration-200 sm:w-[15px] sm:h-[15px] ${
               isOpen ? "rotate-180 text-amber-400" : ""
             }`}
           />
@@ -111,7 +111,7 @@ export default function RatingPicker({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 right-0 bottom-full mb-2 z-40 bg-[#121215]/98 border border-white/10 rounded-2xl p-3 shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl animate-fade-in">
+        <div className="absolute right-0 min-w-[230px] sm:left-0 bottom-full mb-2 z-40 bg-[#121215]/98 border border-white/10 rounded-2xl p-3 shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl animate-fade-in">
           <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-white/5">
             <span className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
               <Star size={13} className="text-amber-500 fill-amber-500" />

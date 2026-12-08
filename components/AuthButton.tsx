@@ -165,15 +165,16 @@ export default function AuthButton({ initialEmail }: AuthButtonProps = {}) {
           {/* User profile capsule trigger */}
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className="flex items-center gap-2 bg-[#0e0e10]/80 hover:bg-[#141417] border border-white/5 hover:border-white/10 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-300 transition-all duration-200 active:scale-95 cursor-pointer select-none"
+            aria-label="Account menu"
+            className="flex items-center gap-1.5 sm:gap-2 bg-[#0e0e10]/80 hover:bg-[#141417] border border-white/5 hover:border-white/10 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-zinc-300 transition-all duration-200 active:scale-95 cursor-pointer select-none"
           >
-            <div className="w-5 h-5 bg-amber-500/10 border border-amber-500/30 text-amber-500 rounded-full flex items-center justify-center text-[10px] font-extrabold uppercase shrink-0">
+            <div className="w-6 h-6 sm:w-5 sm:h-5 bg-amber-500/10 border border-amber-500/30 text-amber-500 rounded-full flex items-center justify-center text-[10px] font-extrabold uppercase shrink-0">
               {user.email?.substring(0, 2) || "U"}
             </div>
-            <span className="max-w-[70px] sm:max-w-[120px] truncate">
+            <span className="hidden sm:inline max-w-[120px] truncate">
               {user.email?.split("@")[0]}
             </span>
-            <ChevronDown size={14} className="text-zinc-400" />
+            <ChevronDown size={14} className="text-zinc-400 shrink-0" />
           </button>
 
           {menuOpen && (

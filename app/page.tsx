@@ -183,23 +183,24 @@ export default async function Home() {
       {/* Main Container */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         {/* Header Navigation */}
-        <header className="py-8 flex items-center justify-between border-b border-white/5 mb-16">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center text-black shadow-[0_0_15px_rgba(245,158,11,0.4)]">
-              <Film size={20} strokeWidth={2.5} />
+        <header className="py-5 sm:py-8 flex items-center justify-between gap-2 border-b border-white/5 mb-12 sm:mb-16">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 bg-amber-500 rounded-lg sm:rounded-xl flex items-center justify-center text-black shadow-[0_0_15px_rgba(245,158,11,0.4)]">
+              <Film className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={2.5} />
             </div>
-            <span className="text-xl font-extrabold tracking-[0.25em] text-white uppercase select-none">
+            <span className="text-sm sm:text-xl font-extrabold tracking-[0.14em] sm:tracking-[0.25em] text-white uppercase select-none truncate">
               Last<span className="text-amber-500">Scene</span>
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {user && (
               <Link
                 href="/dashboard"
-                className="flex items-center gap-2 px-3 py-2 sm:px-4 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 hover:border-amber-500/40 text-amber-400 text-xs font-bold transition-all active:scale-95"
+                aria-label="Dashboard"
+                className="flex items-center gap-2 p-2 sm:px-4 sm:py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 hover:border-amber-500/40 text-amber-400 text-xs font-bold transition-all active:scale-95"
               >
-                <LayoutDashboard size={14} />
+                <LayoutDashboard size={15} className="sm:w-[14px] sm:h-[14px]" />
                 <span className="hidden sm:inline">Dashboard</span>
               </Link>
             )}

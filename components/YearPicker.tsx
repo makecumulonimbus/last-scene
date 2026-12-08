@@ -91,21 +91,21 @@ export default function YearPicker({
         type="button"
         id={id}
         onClick={handleToggle}
-        className={`w-full flex items-center justify-between rounded-xl border border-white/10 hover:border-white/20 transition-all outline-none focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 cursor-pointer ${
+        className={`w-full flex items-center justify-between gap-1 rounded-xl border border-white/10 hover:border-white/20 transition-all outline-none focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 cursor-pointer ${
           compact
-            ? "px-3.5 py-2.5 bg-[#0e0e10] text-xs"
-            : "px-4 py-3 bg-[#141417] text-sm"
+            ? "px-2.5 sm:px-3.5 py-2 sm:py-2.5 bg-[#0e0e10] text-xs"
+            : "px-3 py-2.5 sm:px-4 sm:py-3 bg-[#141417] text-xs sm:text-sm"
         }`}
       >
         <span
-          className={`flex items-center gap-2 ${
+          className={`flex items-center gap-1.5 sm:gap-2 min-w-0 ${
             value ? "text-white font-medium" : "text-white/30"
           }`}
         >
-          {compact && <Calendar size={14} className="text-zinc-500 shrink-0" />}
-          <span>{value || placeholder}</span>
+          {compact && <Calendar size={13} className="text-zinc-500 shrink-0" />}
+          <span className="truncate">{value || placeholder}</span>
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           {value && (
             <span
               role="button"
@@ -121,7 +121,7 @@ export default function YearPicker({
             </span>
           )}
           <ChevronDown
-            size={15}
+            size={14}
             className={`text-zinc-400 transition-transform duration-200 ${
               isOpen ? "rotate-180 text-amber-400" : ""
             }`}
@@ -131,7 +131,7 @@ export default function YearPicker({
 
       {isOpen && (
         <div
-          className={`absolute left-0 right-0 z-40 bg-[#121215]/98 border border-white/10 rounded-2xl p-3 shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl animate-fade-in ${
+          className={`absolute left-0 min-w-[230px] sm:right-0 z-40 bg-[#121215]/98 border border-white/10 rounded-2xl p-3 shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl animate-fade-in ${
             placement === "bottom" ? "top-full mt-2" : "bottom-full mb-2"
           }`}
         >

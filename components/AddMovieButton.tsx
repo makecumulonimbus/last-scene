@@ -58,9 +58,9 @@ export default function AddMovieButton({
     <>
       <button
         onClick={() => setIsOpen(true)}
-        className="flex items-center h-fit gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black rounded-xl font-bold transition-all shadow-[0_0_15px_rgba(245,158,11,0.25)] hover:shadow-[0_0_25px_rgba(245,158,11,0.45)] cursor-pointer"
+        className="flex items-center h-fit shrink-0 whitespace-nowrap gap-1.5 sm:gap-2 px-3 py-2 sm:px-5 sm:py-3 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black text-xs sm:text-sm rounded-xl font-bold transition-all shadow-[0_0_15px_rgba(245,158,11,0.25)] hover:shadow-[0_0_25px_rgba(245,158,11,0.45)] cursor-pointer"
       >
-        <Plus size={18} strokeWidth={2.5} />
+        <Plus className="w-4 h-4 sm:w-[18px] sm:h-[18px]" strokeWidth={2.5} />
         <span>
           Add {defaultType.charAt(0).toUpperCase() + defaultType.slice(1)}
         </span>
