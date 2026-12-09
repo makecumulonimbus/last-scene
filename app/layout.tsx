@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import PwaInstallPrompt from "@/components/PwaInstallPrompt";
 import SplashScreen from "@/components/SplashScreen";
 import "./globals.css";
 
@@ -13,9 +14,25 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  themeColor: "#030303",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export const metadata: Metadata = {
   title: "LastScene — Your Personal Movie Vault",
   description: "A premium, cinematic movie collection tracking dashboard.",
+  applicationName: "LastScene",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "LastScene",
+  },
+  formatDetection: {
+    telephone: false,
+  },
 };
 
 export default function RootLayout({
@@ -31,6 +48,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col bg-[#030303] text-[#f4f4f5] selection:bg-amber-500 selection:text-black">
         <SplashScreen />
         {children}
+        <PwaInstallPrompt />
       </body>
     </html>
   );

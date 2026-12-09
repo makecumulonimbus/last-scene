@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Plus, X } from "lucide-react";
+import { useState, useEffect, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Loader2, Plus, X } from "lucide-react";
 import MovieForm from "./MovieForm";
 import { MediaType } from "@/types";
 import { supabase } from "@/utils/supabase/client";
@@ -15,16 +16,18 @@ export default function AddMovieButton({
   defaultType = "movie",
   isAuthenticated = false,
 }: AddMovieButtonProps) {
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
-  const [user, setUser] = useState<any>(isAuthenticated ? true : null);
+  const [hasUser, setHasUser] = useState<boolean>(isAuthenticated);
   const [loading, setLoading] = useState(!isAuthenticated);
+  const [isRefreshing, startRefresh] = useTransition();
 
   useEffect(() => {
     const checkUser = async () => {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      setUser(session?.user ?? null);
+      setHasUser(Boolean(session?.user));
       setLoading(false);
     };
     checkUser();
@@ -32,7 +35,7 @@ export default function AddMovieButton({
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+      setHasUser(Boolean(session?.user));
       setLoading(false);
     });
 
@@ -52,19 +55,43 @@ export default function AddMovieButton({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen]);
 
-  if (loading || !user) return null;
+  const handleSuccess = () => {
+    setIsOpen(false);
+    startRefresh(() => {
+      router.refresh();
+    });
+  };
+
+  if (loading || !hasUser) return null;
 
   return (
     <>
       <button
         onClick={() => setIsOpen(true)}
-        className="flex items-center h-fit shrink-0 whitespace-nowrap gap-1.5 sm:gap-2 px-3 py-2 sm:px-5 sm:py-3 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black text-xs sm:text-sm rounded-xl font-bold transition-all shadow-[0_0_15px_rgba(245,158,11,0.25)] hover:shadow-[0_0_25px_rgba(245,158,11,0.45)] cursor-pointer"
+        disabled={isRefreshing}
+        className="flex items-center h-fit shrink-0 whitespace-nowrap gap-1.5 sm:gap-2 px-3 py-2 sm:px-5 sm:py-3 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black text-xs sm:text-sm rounded-xl font-bold transition-all shadow-[0_0_15px_rgba(245,158,11,0.25)] hover:shadow-[0_0_25px_rgba(245,158,11,0.45)] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <Plus className="w-4 h-4 sm:w-[18px] sm:h-[18px]" strokeWidth={2.5} />
         <span>
           Add {defaultType.charAt(0).toUpperCase() + defaultType.slice(1)}
         </span>
       </button>
+
+      {/* Collection Refresh Loading Overlay */}
+      {isRefreshing && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+        >
+          <div className="glass-modal flex flex-col items-center gap-3 rounded-2xl border border-amber-500/25 px-8 py-6 shadow-2xl shadow-black/80">
+            <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
+            <p className="text-sm font-bold tracking-wide text-white">
+              Updating {defaultType} collection...
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Modal Dialog */}
       {isOpen && (
@@ -92,6 +119,7 @@ export default function AddMovieButton({
             <MovieForm
               defaultType={defaultType}
               onClose={() => setIsOpen(false)}
+              onSuccess={handleSuccess}
             />
           </div>
         </div>

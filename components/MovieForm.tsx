@@ -34,12 +34,14 @@ type MovieFormProps = {
   initialData?: Movie;
   defaultType?: MediaType;
   onClose?: () => void;
+  onSuccess?: () => void;
 };
 
 export default function MovieForm({
   initialData,
   defaultType = "movie",
   onClose,
+  onSuccess,
 }: MovieFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -231,7 +233,11 @@ export default function MovieForm({
     if (result.error) {
       setError(result.error);
     } else {
-      if (onClose) onClose();
+      if (onSuccess) {
+        onSuccess();
+      } else if (onClose) {
+        onClose();
+      }
       if (!initialData) {
         (e.target as HTMLFormElement).reset();
         shouldSearchRef.current = false;
@@ -667,7 +673,8 @@ export default function MovieForm({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-gray-400 hover:text-white hover:bg-white/5 transition-all"
+            disabled={loading}
+            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-gray-400 hover:text-white hover:bg-white/5 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Cancel
           </button>
