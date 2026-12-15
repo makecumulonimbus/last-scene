@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   Pencil,
   Trash2,
@@ -11,6 +12,8 @@ import {
   BookOpen,
   X,
   Heart,
+  Loader2,
+  Plus,
 } from "lucide-react";
 import { Movie } from "@/types";
 import { deleteMovie } from "@/app/actions/mediaActions";
@@ -33,9 +36,18 @@ export default function MovieCard({
   showTypeBadge?: boolean;
   isAuthenticated?: boolean;
 }) {
+  const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
+  const [isAddingNextSeason, setIsAddingNextSeason] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
+  const [isRefreshing, startRefresh] = useTransition();
+  const isSeasonal =
+    movie.media_type === "series" || movie.media_type === "anime";
+  const nextSeasonNumber =
+    (movie.last_watched_season && movie.last_watched_season > 0
+      ? movie.last_watched_season
+      : 1) + 1;
   const [clientAuthed, setClientAuthed] = useState<boolean>(
     Boolean(isAuthenticated),
   );
@@ -67,21 +79,37 @@ export default function MovieCard({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isEditing && !showDetail && !showConfirm) return;
+    if (!isEditing && !isAddingNextSeason && !showDetail && !showConfirm)
+      return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (isEditing) setIsEditing(false);
+        else if (isAddingNextSeason) setIsAddingNextSeason(false);
         else if (showConfirm) setShowConfirm(false);
         else if (showDetail) setShowDetail(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isEditing, showDetail, showConfirm]);
+  }, [isEditing, isAddingNextSeason, showDetail, showConfirm]);
 
   const handleDelete = async () => {
     setDeleteError(null);
     setShowConfirm(true);
+  };
+
+  const handleEditSuccess = () => {
+    setIsEditing(false);
+    startRefresh(() => {
+      router.refresh();
+    });
+  };
+
+  const handleNextSeasonSuccess = () => {
+    setIsAddingNextSeason(false);
+    startRefresh(() => {
+      router.refresh();
+    });
   };
 
   const confirmDelete = async () => {
@@ -94,6 +122,9 @@ export default function MovieCard({
       return;
     }
     setShowConfirm(false);
+    startRefresh(() => {
+      router.refresh();
+    });
   };
 
   // Determine progress label based on media type
@@ -334,7 +365,19 @@ export default function MovieCard({
                 </div>
 
                 {canEdit && (
-                  <div className="mt-6 pt-4 border-t border-white/5 flex justify-end gap-2">
+                  <div className="mt-6 pt-4 border-t border-white/5 flex flex-wrap justify-end gap-2">
+                    {isSeasonal && (
+                      <button
+                        onClick={() => {
+                          setShowDetail(false);
+                          setIsAddingNextSeason(true);
+                        }}
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 text-xs font-semibold border border-amber-500/30 transition-all cursor-pointer"
+                      >
+                        <Plus size={14} />
+                        <span>Season {nextSeasonNumber}</span>
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setShowDetail(false);
@@ -386,7 +429,67 @@ export default function MovieCard({
             <MovieForm
               initialData={movie}
               onClose={() => setIsEditing(false)}
+              onSuccess={handleEditSuccess}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Add Next Season Modal */}
+      {isAddingNextSeason && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+          <div className="fixed inset-0" aria-hidden="true" />
+          <div className="relative glass-modal max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.8)] border border-white/10 z-10 animate-slide-up">
+            <button
+              onClick={() => setIsAddingNextSeason(false)}
+              className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-all"
+              aria-label="Close modal"
+            >
+              <X size={18} />
+            </button>
+            <div className="mb-6">
+              <h2 className="text-2xl font-extrabold text-amber-500 tracking-wider uppercase">
+                Add Season {nextSeasonNumber}
+              </h2>
+              <p className="text-zinc-400 text-sm mt-1">
+                Create a separate card for Season {nextSeasonNumber} of{" "}
+                {movie.title}.
+              </p>
+            </div>
+            <MovieForm
+              defaultType={movie.media_type}
+              prefillData={{
+                title: movie.title,
+                genres: movie.genres,
+                poster_url: movie.poster_url,
+                summary: movie.summary,
+                media_type: movie.media_type,
+                external_source: movie.external_source,
+                external_id: movie.external_id
+                  ? movie.external_id.replace(/:s\d+$/i, "")
+                  : null,
+                last_watched_season: nextSeasonNumber,
+                status: "unwatched",
+              }}
+              onClose={() => setIsAddingNextSeason(false)}
+              onSuccess={handleNextSeasonSuccess}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Collection Refresh Loading Overlay */}
+      {isRefreshing && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+        >
+          <div className="glass-modal flex flex-col items-center gap-3 rounded-2xl border border-amber-500/25 px-8 py-6 shadow-2xl shadow-black/80">
+            <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
+            <p className="text-sm font-bold tracking-wide text-white">
+              Updating {movie.media_type} collection...
+            </p>
           </div>
         </div>
       )}
@@ -404,8 +507,8 @@ export default function MovieCard({
               Confirm Delete
             </h3>
             <p className="text-zinc-300 mb-6">
-              Are you sure you want to delete "{movie.title}"? This action
-              cannot be undone.
+              Are you sure you want to delete &ldquo;{movie.title}&rdquo;? This
+              action cannot be undone.
             </p>
             {deleteError && (
               <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-xl text-xs font-medium mb-4">
@@ -454,6 +557,11 @@ export default function MovieCard({
               {movie.media_type}
             </span>
           )}
+          {isSeasonal && movie.last_watched_season ? (
+            <span className="absolute bottom-2.5 right-2.5 z-20 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-black/80 backdrop-blur-md text-amber-400 border border-amber-500/35 shadow-md">
+              S{movie.last_watched_season}
+            </span>
+          ) : null}
           {movie.poster_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img

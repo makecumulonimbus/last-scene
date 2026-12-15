@@ -64,6 +64,105 @@ async function fetchAllRows<T = Record<string, unknown>>(
   return { data: all, error: null };
 }
 
+function parseSeasonFromForm(formData: FormData): number | null {
+  const raw = (formData.get("last_watched_season") as string | null)?.trim();
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function findDuplicateMediaError({
+  supabase,
+  userId,
+  mediaType,
+  title,
+  externalSource,
+  externalId,
+  season,
+  excludeId,
+}: {
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+  userId: string;
+  mediaType: MediaType;
+  title: string;
+  externalSource: string | null;
+  externalId: string | null;
+  season: number | null;
+  excludeId?: number;
+}): Promise<string | null> {
+  const isSeasonalType = mediaType === "series" || mediaType === "anime";
+  const matchedMap = new Map<number, string>();
+
+  if (externalSource && externalId) {
+    let extQuery = supabase
+      .from("media")
+      .select("id, title")
+      .eq("user_id", userId)
+      .eq("media_type", mediaType)
+      .eq("external_source", externalSource)
+      .eq("external_id", externalId);
+    if (excludeId !== undefined) {
+      extQuery = extQuery.neq("id", excludeId);
+    }
+    const { data: extMatches, error: extErr } = await extQuery;
+    if (!extErr && extMatches) {
+      for (const row of extMatches) {
+        matchedMap.set(row.id, row.title || title);
+      }
+    }
+  }
+
+  const escapedTitle = title.replace(/[%_]/g, "\\$&");
+  let titleQuery = supabase
+    .from("media")
+    .select("id, title")
+    .eq("user_id", userId)
+    .eq("media_type", mediaType)
+    .ilike("title", escapedTitle);
+  if (excludeId !== undefined) {
+    titleQuery = titleQuery.neq("id", excludeId);
+  }
+  const { data: titleMatches } = await titleQuery;
+  if (titleMatches) {
+    for (const row of titleMatches) {
+      if (!matchedMap.has(row.id)) {
+        matchedMap.set(row.id, row.title || title);
+      }
+    }
+  }
+
+  if (matchedMap.size === 0) return null;
+
+  const firstTitle = matchedMap.values().next().value || title;
+  if (!isSeasonalType) {
+    return `"${firstTitle}" already exists in your ${mediaType} collection.`;
+  }
+
+  const matchedIds = Array.from(matchedMap.keys());
+  const { data: watchlistRows } = await supabase
+    .from("user_watchlist")
+    .select("media_id, last_watched_season")
+    .eq("user_id", userId)
+    .in("media_id", matchedIds);
+
+  const seasonByMediaId = new Map<number, number | null>();
+  for (const row of watchlistRows || []) {
+    seasonByMediaId.set(row.media_id, row.last_watched_season ?? null);
+  }
+
+  for (const [matchedId, matchedTitle] of matchedMap.entries()) {
+    const existingSeason = seasonByMediaId.get(matchedId) ?? null;
+    if (existingSeason === season) {
+      if (season !== null) {
+        return `"${matchedTitle}" (Season ${season}) already exists in your ${mediaType} collection.`;
+      }
+      return `"${matchedTitle}" already exists in your ${mediaType} collection. Set a Season number to add another season.`;
+    }
+  }
+
+  return null;
+}
+
 export async function addMovie(formData: FormData) {
   const title = (formData.get("title") as string)?.trim();
   const genres =
@@ -95,36 +194,18 @@ export async function addMovie(formData: FormData) {
     return { error: message };
   }
 
-  // Prevent duplicate by external source + ID (if available)
-  if (external_source && external_id) {
-    const { data: extDuplicate, error: extDupError } = await supabase
-      .from("media")
-      .select("id, title")
-      .eq("media_type", media_type)
-      .eq("external_source", external_source)
-      .eq("external_id", external_id)
-      .limit(1);
-
-    if (!extDupError && extDuplicate && extDuplicate.length > 0) {
-      return {
-        error: `"${extDuplicate[0].title || title}" already exists in your ${media_type} collection.`,
-      };
-    }
-  }
-
-  // Prevent duplicate titles within the same media type (case-insensitive)
-  const escapedTitle = title.replace(/[%_]/g, "\\$&");
-  const { data: duplicate } = await supabase
-    .from("media")
-    .select("id")
-    .eq("media_type", media_type)
-    .ilike("title", escapedTitle)
-    .limit(1);
-
-  if (duplicate && duplicate.length > 0) {
-    return {
-      error: `"${title}" already exists in your ${media_type} collection.`,
-    };
+  const season = parseSeasonFromForm(formData);
+  const duplicateError = await findDuplicateMediaError({
+    supabase,
+    userId: user.id,
+    mediaType: media_type,
+    title,
+    externalSource: external_source,
+    externalId: external_id,
+    season,
+  });
+  if (duplicateError) {
+    return { error: duplicateError };
   }
 
   const insertPayload = {
@@ -143,6 +224,19 @@ export async function addMovie(formData: FormData) {
     .from("media")
     .insert([insertPayload])
     .select("id");
+
+  // If DB enforces unique (external_source, external_id), scope by season for series/anime
+  if (
+    error?.code === "23505" &&
+    external_id &&
+    season !== null &&
+    (media_type === "series" || media_type === "anime")
+  ) {
+    ({ data, error } = await supabase
+      .from("media")
+      .insert([{ ...insertPayload, external_id: `${external_id}:s${season}` }])
+      .select("id"));
+  }
 
   // Graceful fallback if external_source / external_id columns have not been added yet
   if (
@@ -212,38 +306,19 @@ export async function updateMovie(id: number, formData: FormData) {
     return { error: message };
   }
 
-  // Prevent duplicate by external source + ID (excluding current item)
-  if (external_source && external_id) {
-    const { data: extDuplicate, error: extDupError } = await supabase
-      .from("media")
-      .select("id, title")
-      .eq("media_type", media_type)
-      .eq("external_source", external_source)
-      .eq("external_id", external_id)
-      .neq("id", id)
-      .limit(1);
-
-    if (!extDupError && extDuplicate && extDuplicate.length > 0) {
-      return {
-        error: `"${extDuplicate[0].title || title}" already exists in your ${media_type} collection.`,
-      };
-    }
-  }
-
-  // Prevent renaming to an existing title within the same media type (excluding current item)
-  const escapedTitle = title.replace(/[%_]/g, "\\$&");
-  const { data: duplicate } = await supabase
-    .from("media")
-    .select("id")
-    .eq("media_type", media_type)
-    .ilike("title", escapedTitle)
-    .neq("id", id)
-    .limit(1);
-
-  if (duplicate && duplicate.length > 0) {
-    return {
-      error: `"${title}" already exists in your ${media_type} collection.`,
-    };
+  const season = parseSeasonFromForm(formData);
+  const duplicateError = await findDuplicateMediaError({
+    supabase,
+    userId: user.id,
+    mediaType: media_type,
+    title,
+    externalSource: external_source,
+    externalId: external_id,
+    season,
+    excludeId: id,
+  });
+  if (duplicateError) {
+    return { error: duplicateError };
   }
 
   const updatePayload = {
@@ -263,6 +338,20 @@ export async function updateMovie(id: number, formData: FormData) {
     .eq("id", id)
     .eq("user_id", user.id)
     .select("id");
+
+  if (
+    error?.code === "23505" &&
+    external_id &&
+    season !== null &&
+    (media_type === "series" || media_type === "anime")
+  ) {
+    ({ data, error } = await supabase
+      .from("media")
+      .update({ ...updatePayload, external_id: `${external_id}:s${season}` })
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("id"));
+  }
 
   if (
     error?.message?.includes("external_source") ||

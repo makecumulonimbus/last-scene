@@ -32,6 +32,7 @@ const SOURCE_LABELS: Record<MediaSearchResult["source"], string> = {
 
 type MovieFormProps = {
   initialData?: Movie;
+  prefillData?: Partial<Movie>;
   defaultType?: MediaType;
   onClose?: () => void;
   onSuccess?: () => void;
@@ -39,45 +40,51 @@ type MovieFormProps = {
 
 export default function MovieForm({
   initialData,
+  prefillData,
   defaultType = "movie",
   onClose,
   onSuccess,
 }: MovieFormProps) {
+  const seed = initialData ?? prefillData;
+  const mediaType: MediaType = seed?.media_type || defaultType;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [title, setTitle] = useState(initialData?.title || "");
+  const [title, setTitle] = useState(seed?.title || "");
   const [selectedGenres, setSelectedGenres] = useState<FixedGenre[]>(() =>
-    normalizeGenres(initialData?.genres),
+    normalizeGenres(seed?.genres),
   );
   const [releaseYear, setReleaseYear] = useState(
-    initialData?.release_year ? String(initialData.release_year) : "",
+    seed?.release_year ? String(seed.release_year) : "",
   );
-  const mediaType: MediaType = initialData?.media_type || defaultType;
-  const [posterUrl, setPosterUrl] = useState(initialData?.poster_url || "");
-  const [summary, setSummary] = useState(initialData?.summary || "");
+  const [posterUrl, setPosterUrl] = useState(seed?.poster_url || "");
+  const [summary, setSummary] = useState(seed?.summary || "");
   const [externalSource, setExternalSource] = useState(
-    initialData?.external_source || "",
+    seed?.external_source || "",
   );
-  const [externalId, setExternalId] = useState(initialData?.external_id || "");
+  const [externalId, setExternalId] = useState(seed?.external_id || "");
   // New fields for rating and progress
-  const [userRating, setUserRating] = useState(initialData?.user_rating ?? "");
+  const [userRating, setUserRating] = useState(seed?.user_rating ?? "");
   const [status, setStatus] = useState(() => {
-    const raw = initialData?.status?.toLowerCase();
+    const raw = seed?.status?.toLowerCase();
     if (!raw || raw === "plan_to_watch") return "unwatched";
     if (raw === "complete") return "completed";
     return raw;
   });
-  const [isFavorite, setIsFavorite] = useState(
-    Boolean(initialData?.is_favorite),
-  );
-  const [season, setSeason] = useState(initialData?.last_watched_season ?? "");
-  const [episode, setEpisode] = useState(
-    initialData?.last_watched_episode ?? "",
-  );
+  const [isFavorite, setIsFavorite] = useState(Boolean(seed?.is_favorite));
+  const [season, setSeason] = useState(() => {
+    if (seed?.last_watched_season !== undefined && seed?.last_watched_season !== null) {
+      return String(seed.last_watched_season);
+    }
+    if (!initialData && (mediaType === "series" || mediaType === "anime")) {
+      return "1";
+    }
+    return "";
+  });
+  const [episode, setEpisode] = useState(seed?.last_watched_episode ?? "");
   const [totalEpisodes, setTotalEpisodes] = useState(
-    initialData?.total_episodes ?? "",
+    seed?.total_episodes ?? "",
   );
-  const [chapter, setChapter] = useState(initialData?.last_read_chapter ?? "");
+  const [chapter, setChapter] = useState(seed?.last_read_chapter ?? "");
 
   // Title autocomplete state
   const [suggestions, setSuggestions] = useState<MediaSearchResult[]>([]);
@@ -216,10 +223,12 @@ export default function MovieForm({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
-    setError(null);
+    if (loading) return;
 
     const formData = new FormData(e.currentTarget);
+    setShowDropdown(false);
+    setLoading(true);
+    setError(null);
 
     let result;
     if (initialData) {
@@ -269,7 +278,11 @@ export default function MovieForm({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <fieldset
+        disabled={loading}
+        className="min-w-0 border-0 p-0 m-0 disabled:opacity-60 disabled:pointer-events-none transition-opacity"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Left Side: Inputs */}
         <div className="md:col-span-2 space-y-4">
           <div className="grid grid-cols-1  gap-4">
@@ -667,6 +680,7 @@ export default function MovieForm({
           </div>
         </div>
       </div>
+      </fieldset>
 
       <div className="flex justify-end gap-3 pt-4 border-t border-white/5">
         {onClose && (
@@ -682,13 +696,18 @@ export default function MovieForm({
         <button
           type="submit"
           disabled={loading}
-          className="px-6 py-2.5 rounded-xl text-sm font-semibold text-black bg-amber-500 hover:bg-amber-400 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(245,158,11,0.2)] hover:shadow-[0_0_25px_rgba(245,158,11,0.4)]"
+          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-black bg-amber-500 hover:bg-amber-400 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(245,158,11,0.2)] hover:shadow-[0_0_25px_rgba(245,158,11,0.4)]"
         >
-          {loading
-            ? "Saving..."
-            : initialData
-              ? "Update Archive"
-              : "Add to Vault"}
+          {loading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Saving...</span>
+            </>
+          ) : initialData ? (
+            "Update Archive"
+          ) : (
+            "Add to Vault"
+          )}
         </button>
       </div>
     </form>
